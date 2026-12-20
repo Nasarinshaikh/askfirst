@@ -47,7 +47,7 @@ async function tryModel(model, key, request) {
   const configs = [[true, true], [true, false], [false, false]];
   for (const [schema, low] of configs) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 12000);
+    const timer = setTimeout(() => ctrl.abort(), 18000);
     try {
       const r = await callGemini(model, key, buildPayload(request, schema, low), ctrl.signal);
       if (r.ok) return { ok: true, data: await r.json() };
@@ -65,24 +65,39 @@ async function tryModel(model, key, request) {
   return { ok: false, status: 400 };
 }
 
-// Open /api/analyze?check=1 in a browser to see which models answer and how fast (shows no secrets).
+// Open /api/analyze?check=1 in a browser: tests the key, lists models and times a tiny request (shows no secrets).
 async function checkModels(key, res) {
-  const out = [];
-  for (const model of MODELS) {
-    const started = Date.now();
+  const started = Date.now();
+  let list = { ok: false };
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 10000);
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', { headers: { 'x-goog-api-key': key }, signal: c.signal });
+    clearTimeout(t);
+    const j = await r.json().catch(() => ({}));
+    list = {
+      ok: r.ok, status: r.status, ms: Date.now() - started,
+      flashModels: (j.models || []).filter((m) => /flash/.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace('models/', '')),
+      error: r.ok ? '' : JSON.stringify(j).slice(0, 300)
+    };
+  } catch (e) {
+    list = { ok: false, status: e && e.name === 'AbortError' ? 'no reply in 10s' : 'network error', ms: Date.now() - started };
+  }
+  const results = await Promise.all(MODELS.map(async (model) => {
+    const t0 = Date.now();
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 10000);
+    const timer = setTimeout(() => ctrl.abort(), 40000);
     try {
       const r = await callGemini(model, key, { contents: [{ role: 'user', parts: [{ text: 'Reply with the word OK.' }] }], generationConfig: { maxOutputTokens: 20 } }, ctrl.signal);
       const body = await r.text().catch(() => '');
-      out.push({ model, ok: r.ok, status: r.status, ms: Date.now() - started, detail: r.ok ? '' : body.slice(0, 300) });
+      return { model, ok: r.ok, status: r.status, ms: Date.now() - t0, detail: r.ok ? '' : body.slice(0, 300) };
     } catch (e) {
-      out.push({ model, ok: false, status: e && e.name === 'AbortError' ? 'no reply in 10s' : 'network error', ms: Date.now() - started, detail: String((e && e.message) || '') });
+      return { model, ok: false, status: e && e.name === 'AbortError' ? 'no reply in 40s' : 'network error', ms: Date.now() - t0, detail: String((e && e.message) || '') };
     } finally {
       clearTimeout(timer);
     }
-  }
-  return res.status(200).json({ keyIsSet: true, results: out });
+  }));
+  return res.status(200).json({ keyIsSet: true, modelList: list, results });
 }
 
 module.exports = async function handler(req, res) {

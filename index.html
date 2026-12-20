@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BriefReady: ask before you build</title>
+  <meta name="description" content="Paste a client's project request. BriefReady separates what is confirmed from what is unclear or missing, and drafts an editable brief and the questions to ask.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <h1 class="brand">BriefReady</h1>
+      <p class="tag">Ask before you build.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="panel" aria-labelledby="in-h">
+      <h2 id="in-h">Paste the client's request</h2>
+      <label class="sr" for="request">Client request</label>
+      <textarea id="request" rows="7" maxlength="4000" placeholder="For example: Build a modern website quickly for my business."></textarea>
+      <div class="row">
+        <button id="go" class="btn primary" type="button">Review request</button>
+        <button id="example" class="btn" type="button">Use an example</button>
+        <button id="clear" class="btn quiet" type="button">Clear</button>
+        <span id="count" class="muted count" aria-hidden="true">0 / 4000</span>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <div id="results" hidden>
+      <section class="summary" aria-label="Summary">
+        <span class="chip confirmed" id="n-confirmed"></span>
+        <span class="chip unclear" id="n-unclear"></span>
+        <span class="chip missing" id="n-missing"></span>
+        <span class="muted" id="dropped"></span>
+      </section>
+
+      <div class="split">
+        <section class="panel" aria-labelledby="doc-h">
+          <h2 id="doc-h">Original request</h2>
+          <p class="muted small">Underlined phrases are quoted in the review. Select an item on the right to see where it came from.</p>
+          <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
+        </section>
+        <section class="panel" aria-labelledby="rev-h">
+          <h2 id="rev-h">Review</h2>
+          <div id="review"></div>
+        </section>
+      </div>
+
+      <div class="split">
+        <section class="panel" aria-labelledby="brief-h">
+          <h2 id="brief-h">Draft brief</h2>
+          <p class="muted small">Built only from confirmed details. Everything else says To be confirmed. Edit freely.</p>
+          <label class="sr" for="brief">Draft brief</label>
+          <textarea id="brief" rows="16" class="brief"></textarea>
+          <div class="row">
+            <button id="copy-brief" class="btn primary" type="button">Copy brief</button>
+            <button id="rebuild" class="btn" type="button">Rebuild from review</button>
+          </div>
+          <h3>Deliverables checklist</h3>
+          <ul id="checklist" class="checklist"></ul>
+          <div class="row">
+            <button id="add-check" class="btn" type="button">Add item</button>
+            <button id="copy-check" class="btn" type="button">Copy checklist</button>
+          </div>
+        </section>
+        <section class="panel" aria-labelledby="q-h">
+          <h2 id="q-h">Questions for the client</h2>
+          <p class="muted small">Most important first. Edit the wording, untick any you don't need, then copy.</p>
+          <ul id="questions" class="questions"></ul>
+          <div class="row">
+            <button id="copy-q" class="btn primary" type="button">Copy questions</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="wrap foot">
+    <p>Your text is sent to Google's Gemini API to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it.</p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

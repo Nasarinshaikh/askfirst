@@ -1,0 +1,8 @@
+{
+  "name": "askfirst-briefready",
+  "version": "0.1.0",
+  "description": "BriefReady: turns a pasted client request into an editable brief that separates confirmed requirements from unclear wording and missing decisions.",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test" }
+}

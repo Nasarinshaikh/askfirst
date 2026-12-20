@@ -1,7 +1,10 @@
 'use strict';
 const { MAX_CHARS, SYSTEM, RESPONSE_SCHEMA, normalizeRequest, sanitize, parseModelJson } = require('./_lib');
 
-const MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+// Tries the main model first, then the fallbacks (override with GEMINI_MODEL / GEMINI_FALLBACKS).
+const MODELS = [process.env.GEMINI_MODEL || 'gemini-3.8-flash']
+  .concat((process.env.GEMINI_FALLBACKS || 'gemini-3.5-flash,gemini-3.5-flash-lite').split(','))
+  .map((m) => m.trim()).filter((m, i, a) => m && a.indexOf(m) === i);
 const hits = new Map(); // best-effort throttle per IP (resets when the function restarts)
 
 function tooMany(ip) {
@@ -15,8 +18,8 @@ function tooMany(ip) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function callGemini(key, payload, signal) {
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(MODEL) + ':generateContent';
+async function callGemini(model, key, payload, signal) {
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent';
   return fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -39,8 +42,56 @@ function buildPayload(request, withSchema, lowThinking) {
   };
 }
 
+// One model: if Gemini rejects a setting (HTTP 400) fall back to simpler settings.
+async function tryModel(model, key, request) {
+  const configs = [[true, true], [true, false], [false, false]];
+  for (const [schema, low] of configs) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const r = await callGemini(model, key, buildPayload(request, schema, low), ctrl.signal);
+      if (r.ok) return { ok: true, data: await r.json() };
+      const detail = await r.text().catch(() => '');
+      console.error('Gemini error', r.status, model, detail.slice(0, 400));
+      if (r.status === 400) continue;
+      return { ok: false, status: r.status };
+    } catch (e) {
+      console.error('Gemini call failed', model, e && e.name);
+      return { ok: false, status: e && e.name === 'AbortError' ? 408 : 500 };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: false, status: 400 };
+}
+
+// Open /api/analyze?check=1 in a browser to see which models answer and how fast (shows no secrets).
+async function checkModels(key, res) {
+  const out = [];
+  for (const model of MODELS) {
+    const started = Date.now();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10000);
+    try {
+      const r = await callGemini(model, key, { contents: [{ role: 'user', parts: [{ text: 'Reply with the word OK.' }] }], generationConfig: { maxOutputTokens: 20 } }, ctrl.signal);
+      const body = await r.text().catch(() => '');
+      out.push({ model, ok: r.ok, status: r.status, ms: Date.now() - started, detail: r.ok ? '' : body.slice(0, 300) });
+    } catch (e) {
+      out.push({ model, ok: false, status: e && e.name === 'AbortError' ? 'no reply in 10s' : 'network error', ms: Date.now() - started, detail: String((e && e.message) || '') });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return res.status(200).json({ keyIsSet: true, results: out });
+}
+
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'GET' && /[?&]check=1/.test(String(req.url || ''))) {
+    const k = process.env.GEMINI_API_KEY;
+    if (!k) return res.status(200).json({ keyIsSet: false, hint: 'Add GEMINI_API_KEY in Vercel settings and redeploy.' });
+    return checkModels(k, res);
+  }
   if (req.method !== 'POST') return res.status(405).json({ error: 'Use POST.' });
 
   const key = process.env.GEMINI_API_KEY;
@@ -55,42 +106,32 @@ module.exports = async function handler(req, res) {
   if (request.length < 10) return res.status(400).json({ error: 'Paste a project request first (at least a sentence).' });
   if (request.length > MAX_CHARS) return res.status(400).json({ error: 'That request is longer than ' + MAX_CHARS + ' characters. Shorten it and try again.' });
 
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 28000);
   try {
-    // If Gemini rejects a setting (HTTP 400), fall back to simpler settings.
-    const configs = [[true, true], [true, false], [false, false]];
-    let step = 0;
-    let retried = false;
-    let r;
-    while (true) {
-      r = await callGemini(key, buildPayload(request, configs[step][0], configs[step][1]), ctrl.signal);
-      if (r.ok) break;
-      const detail = await r.clone().text().catch(() => '');
-      console.error('Gemini error', r.status, MODEL, detail.slice(0, 400));
-      if (r.status === 400 && step < configs.length - 1) { step++; continue; }
-      if ([429, 500, 503].includes(r.status) && !retried) { retried = true; await sleep(1200); continue; }
-      break;
+    let result = null;
+    const statuses = [];
+    for (const model of MODELS) {
+      const t = await tryModel(model, key, request);
+      if (t.ok) { result = { data: t.data, model }; break; }
+      statuses.push(t.status);
     }
-    if (!r.ok) {
-      const busy = r.status === 429 || r.status === 503;
-      return res.status(busy ? 503 : 502).json({
+    if (!result) {
+      const busy = statuses.some((c) => c === 429 || c === 503);
+      const slow = statuses.some((c) => c === 408);
+      return res.status(busy ? 503 : slow ? 504 : 502).json({
         error: busy
           ? 'The AI service is busy or the free limit was reached. Wait a minute and try again.'
-          : 'The AI service could not process this request. Try again in a moment.'
+          : slow
+            ? 'The AI took too long. Try again.'
+            : 'The AI service could not process this request. Try again in a moment.'
       });
     }
-    const data = await r.json();
-    const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+    const parts = (((result.data.candidates || [])[0] || {}).content || {}).parts || [];
     const raw = parseModelJson(parts.map((p) => p.text || '').join(''));
     if (!raw) return res.status(502).json({ error: 'The AI reply could not be read. Try again.' });
     const clean = sanitize(raw, request);
-    return res.status(200).json({ text: request, items: clean.items, questions: clean.questions, dropped: clean.dropped, model: MODEL });
+    return res.status(200).json({ text: request, items: clean.items, questions: clean.questions, dropped: clean.dropped, model: result.model });
   } catch (e) {
-    const timeout = e && e.name === 'AbortError';
-    console.error('analyze failed', timeout ? 'timeout after 28s' : e);
-    return res.status(timeout ? 504 : 500).json({ error: timeout ? 'The AI took too long. Try again.' : 'Something went wrong on the server. Try again.' });
-  } finally {
-    clearTimeout(timer);
+    console.error('analyze failed', e);
+    return res.status(500).json({ error: 'Something went wrong on the server. Try again.' });
   }
 };

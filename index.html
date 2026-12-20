@@ -1,96 +1,96 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BriefReady: ask before you build</title>
-  <meta name="description" content="Paste a client's project request. BriefReady separates what is confirmed from what is unclear or missing, and drafts an editable brief and the questions to ask.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap">
-  <link rel="stylesheet" href="style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BriefReady: ask before you build</title>
+<meta name="description" content="Paste a client's project request. BriefReady separates what is confirmed from what is unclear or missing, and drafts an editable brief and the questions to ask.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap top-inner">
-      <h1 class="brand">BriefReady</h1>
-      <p class="tag">Ask before you build.</p>
-    </div>
-  </header>
+<header class="top"><div class="wrap bar">
+  <a class="brand" href="/" aria-label="BriefReady home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>BriefReady</a>
+  <span class="pill">Ask before you build</span>
+</div></header>
 
-  <main class="wrap">
-    <section class="panel" aria-labelledby="in-h">
-      <h2 id="in-h">Paste the client's request</h2>
+<main class="wrap">
+  <section class="hero" aria-labelledby="h1">
+    <p class="eyebrow">Project brief review</p>
+    <h1 id="h1">Turn a vague client request into a clear brief.</h1>
+    <p class="lede">Paste what your client sent. BriefReady shows what is confirmed, what is unclear and what is missing, quotes their exact words, and drafts the questions to ask before you start.</p>
+    <div class="composer">
       <label class="sr" for="request">Client request</label>
-      <textarea id="request" rows="7" maxlength="4000" placeholder="For example: Build a modern website quickly for my business."></textarea>
-      <div class="row">
-        <button id="go" class="btn primary" type="button">Review request</button>
-        <button id="example" class="btn" type="button">Use an example</button>
-        <button id="clear" class="btn quiet" type="button">Clear</button>
+      <textarea id="request" rows="6" maxlength="4000" placeholder="Paste a message like: “Need a modern website for my bakery ASAP. Simple, with online ordering. Budget is small.”"></textarea>
+      <div class="composer-bar">
         <span id="count" class="muted count" aria-hidden="true">0 / 4000</span>
+        <button id="clear" class="btn quiet" type="button">Clear</button>
+        <button id="example" class="btn" type="button">Use an example</button>
+        <button id="go" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span id="go-t">Review request</span></button>
       </div>
-      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <ul class="steps" id="steps">
+      <li><span class="badge confirmed">Confirmed</span><p>Clearly stated by the client, with the exact quote.</p></li>
+      <li><span class="badge unclear">Unclear</span><p>Vague words and conflicts, like “modern” or “ASAP”.</p></li>
+      <li><span class="badge missing">Missing</span><p>Important decisions the request never settles.</p></li>
+    </ul>
+  </section>
+
+  <div id="results" hidden>
+    <section class="summary" aria-label="Summary">
+      <span class="chip confirmed" id="n-confirmed"></span>
+      <span class="chip unclear" id="n-unclear"></span>
+      <span class="chip missing" id="n-missing"></span>
+      <span class="muted small" id="dropped"></span>
     </section>
-
-    <div id="results" hidden>
-      <section class="summary" aria-label="Summary">
-        <span class="chip confirmed" id="n-confirmed"></span>
-        <span class="chip unclear" id="n-unclear"></span>
-        <span class="chip missing" id="n-missing"></span>
-        <span class="muted" id="dropped"></span>
-      </section>
-
-      <div class="layout">
-        <aside class="panel source" aria-labelledby="doc-h">
-          <h2 id="doc-h">Original request</h2>
-          <p class="muted small">Underlined phrases are quoted in the review. Select a review item to see where it came from.</p>
-          <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
-        </aside>
-
-        <section class="work">
-          <div class="tabs" role="tablist" aria-label="Results">
-            <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="true" type="button">Review</button>
-            <button class="tab" role="tab" id="t-brief" aria-controls="p-brief" aria-selected="false" tabindex="-1" type="button">Brief and checklist</button>
-            <button class="tab" role="tab" id="t-questions" aria-controls="p-questions" aria-selected="false" tabindex="-1" type="button">Questions for the client</button>
-          </div>
-
-          <div class="panel" id="p-review" role="tabpanel" aria-labelledby="t-review">
-            <div id="review"></div>
-          </div>
-
-          <div class="panel" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden>
-            <h2>Draft brief</h2>
-            <p class="muted small">Built only from confirmed details. Everything else says To be confirmed. Edit freely.</p>
-            <label class="sr" for="brief">Draft brief</label>
-            <textarea id="brief" class="brief grow"></textarea>
+    <div class="layout">
+      <aside class="card source" aria-labelledby="doc-h">
+        <h2 id="doc-h">Original request</h2>
+        <p class="muted small">Underlined phrases are quoted in the review. Select an item to see where it came from.</p>
+        <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
+      </aside>
+      <section class="work">
+        <div class="tabs" role="tablist" aria-label="Results">
+          <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="true" type="button">Review</button>
+          <button class="tab" role="tab" id="t-brief" aria-controls="p-brief" aria-selected="false" tabindex="-1" type="button">Brief<span class="hide-sm"> and checklist</span></button>
+          <button class="tab" role="tab" id="t-questions" aria-controls="p-questions" aria-selected="false" tabindex="-1" type="button">Questions</button>
+        </div>
+        <div class="card panel" id="p-review" role="tabpanel" aria-labelledby="t-review"><div id="review"></div></div>
+        <div class="panel" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden>
+          <div class="card paper">
+            <div class="paper-head"><h2>Project brief</h2><span class="pill">Draft</span></div>
+            <p class="muted small">Built only from confirmed details. Everything else says To be confirmed. Click any line to edit.</p>
+            <div id="brief" class="brief"></div>
             <div class="row">
               <button id="copy-brief" class="btn primary" type="button">Copy brief</button>
               <button id="rebuild" class="btn" type="button">Rebuild from review</button>
             </div>
-            <h3>Deliverables checklist</h3>
+          </div>
+          <div class="card">
+            <div class="paper-head"><h2>Deliverables checklist</h2><span class="muted small" id="prog-t">0 of 0 done</span></div>
+            <div class="bar-track" aria-hidden="true"><div id="prog-b" class="bar-fill"></div></div>
             <ul id="checklist" class="checklist"></ul>
             <div class="row">
               <button id="add-check" class="btn" type="button">Add item</button>
               <button id="copy-check" class="btn" type="button">Copy checklist</button>
             </div>
           </div>
-
-          <div class="panel" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
-            <h2>Questions for the client</h2>
-            <p class="muted small">Most important first. Edit the wording, untick any you don't need, then copy.</p>
-            <ul id="questions" class="questions"></ul>
-            <div class="row">
-              <button id="copy-q" class="btn primary" type="button">Copy questions</button>
-            </div>
-          </div>
-        </section>
-      </div>
+        </div>
+        <div class="card panel" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
+          <div class="paper-head"><h2>Questions for the client</h2><span class="muted small" id="q-count"></span></div>
+          <p class="muted small">Most important first. Edit the wording, untick any you don't need, then copy.</p>
+          <ul id="questions" class="questions"></ul>
+          <div class="row"><button id="copy-q" class="btn primary" type="button">Copy questions</button></div>
+        </div>
+      </section>
     </div>
-  </main>
-
-  <footer class="wrap foot">
-    <p>Your text is sent to Google's Gemini API to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it.</p>
-  </footer>
-  <script src="app.js"></script>
+  </div>
+</main>
+<footer class="wrap foot"><p>Your text is sent to Google's Gemini API to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it.</p></footer>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
 </body>
 </html>

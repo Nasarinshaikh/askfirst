@@ -5,91 +5,132 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BriefReady: ask before you build</title>
 <meta name="description" content="Paste a client's project request. BriefReady separates what is confirmed from what is unclear or missing, and drafts an editable brief and the questions to ask.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top"><div class="wrap bar">
-  <a class="brand" href="/" aria-label="BriefReady home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"/></svg></span>BriefReady</a>
-  <span class="pill">Ask before you build</span>
-</div></header>
+<header class="top">
+  <a class="brand" href="/" aria-label="BriefReady home">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0f1b2d"/><path d="M8 10.5h16M8 15.5h9" stroke="#e9e4d8" stroke-width="2.2" stroke-linecap="round"/><path d="M8 22l3.4 3.4L19.5 18" stroke="#4fb3a9" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+    <span>Brief<b>Ready</b></span>
+  </a>
+  <span class="tagline">Ask before you build.</span>
+  <button id="new" class="btn quiet" type="button">New request</button>
+</header>
 
-<main class="wrap">
-  <section class="hero" aria-labelledby="h1">
-    <p class="eyebrow">Project brief review</p>
-    <h1 id="h1">Turn a vague client request into a clear brief.</h1>
-    <p class="lede">Paste what your client sent. BriefReady shows what is confirmed, what is unclear and what is missing, quotes their exact words, and drafts the questions to ask before you start.</p>
-    <div class="composer">
-      <label class="sr" for="request">Client request</label>
-      <textarea id="request" rows="6" maxlength="4000" placeholder="Paste a message like: “Need a modern website for my bakery ASAP. Simple, with online ordering. Budget is small.”"></textarea>
-      <div class="composer-bar">
-        <span id="count" class="muted count" aria-hidden="true">0 / 4000</span>
-        <button id="clear" class="btn quiet" type="button">Clear</button>
-        <button id="example" class="btn" type="button">Use an example</button>
-        <button id="go" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span id="go-t">Review request</span></button>
-      </div>
+<div class="shell">
+  <nav class="rail" aria-label="Workflow">
+    <p class="kicker">Workflow</p>
+    <div class="steps" role="tablist" aria-label="Workflow steps">
+      <button class="step" id="s-request" role="tab" aria-controls="v-request" type="button"><span class="num">1</span><span class="txt">Request</span></button>
+      <button class="step" id="s-analysis" role="tab" type="button" disabled><span class="num">2</span><span class="txt">Analysis</span></button>
+      <button class="step" id="t-review" role="tab" aria-controls="p-review" type="button"><span class="num">3</span><span class="txt">Review</span><span class="cnt" id="c-review"></span></button>
+      <button class="step" id="t-brief" role="tab" aria-controls="p-brief" type="button"><span class="num">4</span><span class="txt">Brief</span></button>
+      <button class="step" id="t-questions" role="tab" aria-controls="p-questions" type="button"><span class="num">5</span><span class="txt">Questions</span><span class="cnt" id="c-questions"></span></button>
     </div>
-    <p id="status" class="status" role="status" aria-live="polite"></p>
-    <ul class="steps" id="steps">
-      <li><span class="badge confirmed">Confirmed</span><p>Clearly stated by the client, with the exact quote.</p></li>
-      <li><span class="badge unclear">Unclear</span><p>Vague words and conflicts, like “modern” or “ASAP”.</p></li>
-      <li><span class="badge missing">Missing</span><p>Important decisions the request never settles.</p></li>
-    </ul>
-  </section>
+    <div class="meter" id="meter" hidden>
+      <p class="kicker">Findings</p>
+      <div class="mbar" aria-hidden="true"><i id="m-c" class="confirmed"></i><i id="m-u" class="unclear"></i><i id="m-m" class="missing"></i></div>
+      <ul class="legend">
+        <li class="confirmed"><i class="ico">✓</i><span id="n-confirmed"></span></li>
+        <li class="unclear"><i class="ico">!</i><span id="n-unclear"></span></li>
+        <li class="missing"><i class="ico">?</i><span id="n-missing"></span></li>
+      </ul>
+      <p class="muted small" id="dropped"></p>
+    </div>
+  </nav>
 
-  <div id="results" hidden>
-    <section class="summary" aria-label="Summary">
-      <span class="chip confirmed" id="n-confirmed"></span>
-      <span class="chip unclear" id="n-unclear"></span>
-      <span class="chip missing" id="n-missing"></span>
-      <span class="muted small" id="dropped"></span>
-    </section>
-    <div class="layout">
-      <aside class="card source" aria-labelledby="doc-h">
-        <h2 id="doc-h">Original request</h2>
-        <p class="muted small">Underlined phrases are quoted in the review. Select an item to see where it came from.</p>
-        <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
-      </aside>
-      <section class="work">
-        <div class="tabs" role="tablist" aria-label="Results">
-          <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="true" type="button">Review</button>
-          <button class="tab" role="tab" id="t-brief" aria-controls="p-brief" aria-selected="false" tabindex="-1" type="button">Brief<span class="hide-sm"> and checklist</span></button>
-          <button class="tab" role="tab" id="t-questions" aria-controls="p-questions" aria-selected="false" tabindex="-1" type="button">Questions</button>
+  <main class="stage">
+    <section class="view" id="v-request" aria-labelledby="h1">
+      <div class="intro">
+        <div>
+          <p class="kicker teal">Project brief review</p>
+          <h1 id="h1">Know what the client <em>actually</em> said.</h1>
+          <p class="lede">Paste a project request. BriefReady quotes their exact words, separates what is confirmed from what is unclear or missing, and drafts the questions to ask before you start.</p>
+          <div class="composer">
+            <label class="sr" for="request">Client request</label>
+            <textarea id="request" rows="6" maxlength="4000" placeholder="Paste a message like: “Need a modern website for my bakery ASAP. Simple, with online ordering. Budget is small.”"></textarea>
+            <div class="composer-bar">
+              <span id="count" class="muted count" aria-hidden="true">0 / 4000</span>
+              <button id="clear" class="btn quiet" type="button">Clear</button>
+              <button id="example" class="btn" type="button">Use an example</button>
+              <button id="go" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span id="go-t">Review request</span></button>
+            </div>
+          </div>
+          <p id="status" class="status" role="status" aria-live="polite"></p>
         </div>
-        <div class="card panel" id="p-review" role="tabpanel" aria-labelledby="t-review"><div id="review"></div></div>
-        <div class="panel" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden>
-          <div class="card paper">
-            <div class="paper-head"><h2>Project brief</h2><span class="pill">Draft</span></div>
-            <p class="muted small">Built only from confirmed details. Everything else says To be confirmed. Click any line to edit.</p>
+        <aside class="sample" aria-label="Example of the analysis">
+          <p class="kicker">Example of what you get</p>
+          <p class="sample-t">“Need a <mark class="m-unclear">modern</mark> website <mark class="m-unclear">ASAP</mark>. Also add a <mark class="m-confirmed">blog page</mark>.”</p>
+          <ul class="sample-l">
+            <li><i class="ico confirmed">✓</i><span><b>Blog page</b> is confirmed and quoted</span></li>
+            <li><i class="ico unclear">!</i><span><b>“modern”</b> is unclear: which style?</span></li>
+            <li><i class="ico unclear">!</i><span><b>“ASAP”</b> is unclear: what date?</span></li>
+            <li><i class="ico missing">?</i><span><b>Who writes the content?</b> is missing</span></li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <section class="view" id="v-loading" aria-live="polite" hidden>
+      <p class="kicker teal">Step 2 · Analysis</p>
+      <h2 class="display">Reading the request…</h2>
+      <div class="scan"><div id="scan-text" class="doc"></div><div class="scanline" aria-hidden="true"></div></div>
+      <ol class="stages" id="stages">
+        <li>Reading the request</li><li>Quoting the evidence</li><li>Checking every quote against your text</li><li>Drafting the brief and questions</li>
+      </ol>
+    </section>
+
+    <div id="results" hidden>
+      <section class="view" id="p-review" role="tabpanel" aria-labelledby="t-review" hidden>
+        <div class="head"><div><p class="kicker teal">Step 3</p><h2 class="display">Review</h2></div>
+          <div class="filters" role="group" aria-label="Filter findings" id="filters"></div></div>
+        <div class="review-grid">
+          <aside class="source" aria-labelledby="doc-h">
+            <h3 id="doc-h" class="kicker">Original request</h3>
+            <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
+            <p class="muted small">Select a finding to see its phrase here.</p>
+          </aside>
+          <div id="review" data-filter="all"></div>
+        </div>
+        <div class="foot-nav"><button id="to-brief" class="btn primary" type="button">Continue to brief →</button></div>
+      </section>
+
+      <section class="view" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden>
+        <div class="brief-grid">
+          <article class="paper">
+            <p class="kicker teal">Step 4 · Draft, from confirmed details only</p>
+            <h2 class="display">Project brief</h2>
+            <p class="muted small">Click any line to edit it. Anything unresolved says To be confirmed.</p>
             <div id="brief" class="brief"></div>
             <div class="row">
               <button id="copy-brief" class="btn primary" type="button">Copy brief</button>
               <button id="rebuild" class="btn" type="button">Rebuild from review</button>
             </div>
-          </div>
-          <div class="card">
-            <div class="paper-head"><h2>Deliverables checklist</h2><span class="muted small" id="prog-t">0 of 0 done</span></div>
+          </article>
+          <aside class="tools">
+            <div class="paper-head"><h3 class="kicker">Deliverables checklist</h3><span class="muted small" id="prog-t">0 of 0 done</span></div>
             <div class="bar-track" aria-hidden="true"><div id="prog-b" class="bar-fill"></div></div>
             <ul id="checklist" class="checklist"></ul>
-            <div class="row">
-              <button id="add-check" class="btn" type="button">Add item</button>
-              <button id="copy-check" class="btn" type="button">Copy checklist</button>
-            </div>
-          </div>
+            <div class="row"><button id="add-check" class="btn" type="button">Add item</button><button id="copy-check" class="btn" type="button">Copy checklist</button></div>
+            <div class="foot-nav"><button id="to-q" class="btn primary" type="button">Continue to questions →</button></div>
+          </aside>
         </div>
-        <div class="card panel" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
-          <div class="paper-head"><h2>Questions for the client</h2><span class="muted small" id="q-count"></span></div>
-          <p class="muted small">Most important first. Edit the wording, untick any you don't need, then copy.</p>
-          <ul id="questions" class="questions"></ul>
-          <div class="row"><button id="copy-q" class="btn primary" type="button">Copy questions</button></div>
+      </section>
+
+      <section class="view" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
+        <div class="head"><div><p class="kicker teal">Step 5</p><h2 class="display">Questions for the client</h2></div><span class="muted small" id="q-count"></span></div>
+        <div class="q-grid">
+          <div><p class="muted small">Most important first. Edit the wording or untick any you don't need.</p><ul id="questions" class="questions"></ul></div>
+          <aside class="preview"><p class="kicker">Message preview</p><div id="preview" class="msg"></div>
+            <button id="copy-q" class="btn primary" type="button">Copy questions</button></aside>
         </div>
       </section>
     </div>
-  </div>
-</main>
-<footer class="wrap foot"><p>Your text is sent to Google's Gemini API to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it.</p></footer>
+  </main>
+</div>
+<footer class="foot"><p>Your text is sent to Google's Gemini API to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it.</p></footer>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

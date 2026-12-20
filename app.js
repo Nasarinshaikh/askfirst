@@ -69,6 +69,9 @@
     $('#brief').value = buildBrief();
     renderChecklist(defaultChecklist());
     renderQuestions();
+    $('#t-review').textContent = 'Review (' + state.items.length + ')';
+    $('#t-questions').textContent = 'Questions for the client (' + state.questions.length + ')';
+    showTab('review');
   }
 
   // Original request with underlined, quoted phrases.
@@ -123,7 +126,7 @@
     const marks = [...document.querySelectorAll('mark')].filter((m) => m.dataset.ids.split(',').map(Number).includes(id));
     marks.forEach((m) => m.classList.add('focus'));
     const target = scrollDoc ? marks[0] : document.querySelector('button.item[data-id="' + id + '"]');
-    if (target) target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    if (target) target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
   }
 
   // Draft brief: only confirmed details; everything else is To be confirmed.
@@ -166,11 +169,12 @@
   function addCheckRow(text) {
     const li = el('li');
     const cb = el('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', 'Done');
-    const inp = el('input'); inp.type = 'text'; inp.value = text; inp.setAttribute('aria-label', 'Checklist item');
+    const inp = el('textarea'); inp.rows = 1; inp.value = text; inp.setAttribute('aria-label', 'Checklist item'); inp.addEventListener('input', () => autosize(inp));
     const rm = el('button', 'icon-btn', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove item');
     rm.addEventListener('click', () => li.remove());
     li.append(cb, inp, rm);
     $('#checklist').append(li);
+    autosize(inp);
     return inp;
   }
   function renderChecklist(rows) { $('#checklist').textContent = ''; rows.forEach(addCheckRow); }
@@ -183,11 +187,38 @@
       const li = el('li');
       const cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.setAttribute('aria-label', 'Include this question');
       const pri = el('span', 'pri ' + q.priority, q.priority);
-      const inp = el('input'); inp.type = 'text'; inp.value = q.question; inp.setAttribute('aria-label', 'Question');
+      const inp = el('textarea'); inp.rows = 1; inp.value = q.question; inp.setAttribute('aria-label', 'Question'); inp.addEventListener('input', () => autosize(inp));
       li.append(cb, pri, inp);
       ul.append(li);
     });
   }
+
+  function autosize(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+  function autosizeVisible() { document.querySelectorAll('[role=tabpanel]:not([hidden]) textarea').forEach(autosize); }
+
+  const TABS = ['review', 'brief', 'questions'];
+  function showTab(name, focus) {
+    TABS.forEach((t) => {
+      const on = t === name;
+      $('#t-' + t).setAttribute('aria-selected', String(on));
+      $('#t-' + t).tabIndex = on ? 0 : -1;
+      $('#p-' + t).hidden = !on;
+    });
+    autosizeVisible();
+    if (focus) $('#t-' + name).focus();
+  }
+  TABS.forEach((t, i) => {
+    $('#t-' + t).addEventListener('click', () => showTab(t));
+    $('#t-' + t).addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        showTab(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], true);
+      }
+    });
+  });
+  $('#brief').addEventListener('input', () => autosize($('#brief')));
+  $('#rebuild').addEventListener('click', () => setTimeout(autosizeVisible, 0));
+  window.addEventListener('resize', autosizeVisible);
 
   async function copyText(text, btn) {
     try { await navigator.clipboard.writeText(text); }
@@ -216,14 +247,14 @@
   $('#add-check').addEventListener('click', () => addCheckRow('').focus());
   $('#copy-check').addEventListener('click', (e) => {
     const rows = [...document.querySelectorAll('#checklist li')].map((li) => {
-      const t = li.querySelector('input[type=text]').value.trim();
+      const t = li.querySelector('textarea').value.trim();
       return t ? '- [' + (li.querySelector('input[type=checkbox]').checked ? 'x' : ' ') + '] ' + t : '';
     }).filter(Boolean);
     copyText(rows.join('\n'), e.currentTarget);
   });
   $('#copy-q').addEventListener('click', (e) => {
     const rows = [...document.querySelectorAll('#questions li')].filter((li) => li.querySelector('input[type=checkbox]') && li.querySelector('input[type=checkbox]').checked)
-      .map((li) => li.querySelector('input[type=text]').value.trim()).filter(Boolean);
+      .map((li) => li.querySelector('textarea').value.trim()).filter(Boolean);
     copyText(['Hi! A few questions before I start:', '', ...rows.map((r, i) => (i + 1) + '. ' + r)].join('\n'), e.currentTarget);
   });
   updateCount();

@@ -40,41 +40,48 @@
         <span class="muted" id="dropped"></span>
       </section>
 
-      <div class="split">
-        <section class="panel" aria-labelledby="doc-h">
+      <div class="layout">
+        <aside class="panel source" aria-labelledby="doc-h">
           <h2 id="doc-h">Original request</h2>
-          <p class="muted small">Underlined phrases are quoted in the review. Select an item on the right to see where it came from.</p>
+          <p class="muted small">Underlined phrases are quoted in the review. Select a review item to see where it came from.</p>
           <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
-        </section>
-        <section class="panel" aria-labelledby="rev-h">
-          <h2 id="rev-h">Review</h2>
-          <div id="review"></div>
-        </section>
-      </div>
+        </aside>
 
-      <div class="split">
-        <section class="panel" aria-labelledby="brief-h">
-          <h2 id="brief-h">Draft brief</h2>
-          <p class="muted small">Built only from confirmed details. Everything else says To be confirmed. Edit freely.</p>
-          <label class="sr" for="brief">Draft brief</label>
-          <textarea id="brief" rows="16" class="brief"></textarea>
-          <div class="row">
-            <button id="copy-brief" class="btn primary" type="button">Copy brief</button>
-            <button id="rebuild" class="btn" type="button">Rebuild from review</button>
+        <section class="work">
+          <div class="tabs" role="tablist" aria-label="Results">
+            <button class="tab" role="tab" id="t-review" aria-controls="p-review" aria-selected="true" type="button">Review</button>
+            <button class="tab" role="tab" id="t-brief" aria-controls="p-brief" aria-selected="false" tabindex="-1" type="button">Brief and checklist</button>
+            <button class="tab" role="tab" id="t-questions" aria-controls="p-questions" aria-selected="false" tabindex="-1" type="button">Questions for the client</button>
           </div>
-          <h3>Deliverables checklist</h3>
-          <ul id="checklist" class="checklist"></ul>
-          <div class="row">
-            <button id="add-check" class="btn" type="button">Add item</button>
-            <button id="copy-check" class="btn" type="button">Copy checklist</button>
+
+          <div class="panel" id="p-review" role="tabpanel" aria-labelledby="t-review">
+            <div id="review"></div>
           </div>
-        </section>
-        <section class="panel" aria-labelledby="q-h">
-          <h2 id="q-h">Questions for the client</h2>
-          <p class="muted small">Most important first. Edit the wording, untick any you don't need, then copy.</p>
-          <ul id="questions" class="questions"></ul>
-          <div class="row">
-            <button id="copy-q" class="btn primary" type="button">Copy questions</button>
+
+          <div class="panel" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden>
+            <h2>Draft brief</h2>
+            <p class="muted small">Built only from confirmed details. Everything else says To be confirmed. Edit freely.</p>
+            <label class="sr" for="brief">Draft brief</label>
+            <textarea id="brief" class="brief grow"></textarea>
+            <div class="row">
+              <button id="copy-brief" class="btn primary" type="button">Copy brief</button>
+              <button id="rebuild" class="btn" type="button">Rebuild from review</button>
+            </div>
+            <h3>Deliverables checklist</h3>
+            <ul id="checklist" class="checklist"></ul>
+            <div class="row">
+              <button id="add-check" class="btn" type="button">Add item</button>
+              <button id="copy-check" class="btn" type="button">Copy checklist</button>
+            </div>
+          </div>
+
+          <div class="panel" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
+            <h2>Questions for the client</h2>
+            <p class="muted small">Most important first. Edit the wording, untick any you don't need, then copy.</p>
+            <ul id="questions" class="questions"></ul>
+            <div class="row">
+              <button id="copy-q" class="btn primary" type="button">Copy questions</button>
+            </div>
           </div>
         </section>
       </div>

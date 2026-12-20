@@ -2,6 +2,7 @@
   'use strict';
   const $ = (s) => document.querySelector(s);
   const state = { text: '', items: [], questions: [] };
+  let view = 'request', tab = 'review', stageTimer;
   const EXAMPLE = 'Need a modern one-page website for my bakery ASAP. It should be simple and easy to use. Also add a separate blog page and online ordering. I will send the logo later. Budget is not big.';
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -32,6 +33,8 @@
     const text = $('#request').value.replace(/\r\n?/g, '\n').trim();
     if (text.length < 10) { setStatus('Paste a project request first (at least a sentence).', 'error'); return; }
     setBusy(true);
+    startLoading(text);
+    const t0 = Date.now();
     try {
       const r = await fetch('/api/analyze', {
         method: 'POST',
@@ -39,21 +42,22 @@
         body: JSON.stringify({ request: text })
       });
       const data = await r.json().catch(() => ({}));
+      await new Promise((res) => setTimeout(res, Math.max(0, 1800 - (Date.now() - t0))));
       if (!r.ok) throw new Error(data.error || 'Something went wrong. Your text is still here, so try again.');
       state.text = data.text;
       state.items = data.items.map((it, i) => Object.assign({ id: i }, it));
       state.questions = data.questions.map((q) => Object.assign({ on: true }, q));
       if (!state.items.length) {
-        $('#results').hidden = true;
+        stopLoading(); go('request');
         setStatus('No project details could be verified in this text. Add more detail and try again.', 'error');
         return;
       }
+      stopLoading();
       renderAll(data.dropped);
-      $('#steps').hidden = true;
-      $('#results').hidden = false;
-      setStatus('Review ready: ' + plural(state.items.length, 'points') + ' found.');
-      $('#results').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      go('results');
+      setStatus('');
     } catch (e) {
+      stopLoading(); go('request');
       setStatus(e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message, 'error');
     } finally {
       setBusy(false);
@@ -62,17 +66,26 @@
 
   function renderAll(dropped) {
     const c = (s) => state.items.filter((i) => i.status === s).length;
-    $('#n-confirmed').textContent = c('confirmed') + ' Confirmed';
-    $('#n-unclear').textContent = c('unclear') + ' Unclear';
-    $('#n-missing').textContent = c('missing') + ' Missing';
+    $('#n-confirmed').textContent = c('confirmed') + ' confirmed';
+    $('#n-unclear').textContent = c('unclear') + ' unclear';
+    $('#n-missing').textContent = c('missing') + ' missing';
+    $('#meter').hidden = false;
+    $('#m-c').style.flex = c('confirmed') + ' 1 0'; $('#m-u').style.flex = c('unclear') + ' 1 0'; $('#m-m').style.flex = c('missing') + ' 1 0';
+    const f = $('#filters'); f.textContent = '';
+    [['all', 'All', state.items.length], ['confirmed', 'Confirmed', c('confirmed')], ['unclear', 'Unclear', c('unclear')], ['missing', 'Missing', c('missing')]].forEach(([k, l, n]) => {
+      const b = el('button', 'flt', l + ' ' + n); b.type = 'button'; b.setAttribute('aria-pressed', String(k === 'all'));
+      b.addEventListener('click', () => { $('#review').dataset.filter = k; f.querySelectorAll('.flt').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); });
+      f.append(b);
+    });
+    $('#review').dataset.filter = 'all';
     $('#dropped').textContent = dropped ? dropped + ' AI point(s) removed because their quote was not found in the request.' : '';
     renderDoc();
     renderReview();
     renderBrief();
     renderChecklist(defaultChecklist());
     renderQuestions();
-    $('#t-review').textContent = 'Review (' + state.items.length + ')';
-    $('#t-questions').textContent = 'Questions (' + state.questions.length + ')';
+    $('#c-review').textContent = state.items.length;
+    $('#c-questions').textContent = state.questions.length;
     showTab('review');
   }
 
@@ -103,6 +116,7 @@
     [['confirmed', 'Confirmed: the client said this'], ['unclear', 'Unclear: needs the client to clarify'], ['missing', 'Missing: not decided in the request']].forEach(([status, title]) => {
       const group = el('div', 'group');
       const list = state.items.filter((i) => i.status === status);
+      group.dataset.s = status;
       group.append(el('h3', null, title + ' (' + list.length + ')'));
       if (!list.length) { group.append(el('p', 'empty', 'Nothing here.')); box.append(group); return; }
       const ul = el('ul');
@@ -111,11 +125,13 @@
         const traceable = !!it.range;
         const node = el(traceable ? 'button' : 'div', 'item ' + it.status);
         if (traceable) { node.type = 'button'; node.setAttribute('aria-pressed', 'false'); node.dataset.id = it.id; node.addEventListener('click', () => focusItem(it.id, true)); }
-        node.append(el('span', 'badge ' + it.status, { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' }[it.status]));
-        node.append(el('span', 'lab', it.label));
-        if (it.quote) node.append(el('span', 'q', '“' + it.quote + '”'));
-        if (it.note) node.append(el('span', 'n', it.note));
-        li.append(node);
+        node.append(el('i', 'ico ' + it.status, { confirmed: '✓', unclear: '!', missing: '?' }[it.status]));
+        const body = el('span', 'bd');
+        body.append(el('span', 'lab', it.label));
+        if (it.quote) body.append(el('span', 'q', '“' + it.quote + '”'));
+        if (it.note) body.append(el('span', 'n', it.note));
+        node.append(body);
+                li.append(node);
         ul.append(li);
       });
       group.append(ul);
@@ -126,7 +142,7 @@
   function focusItem(id, scrollDoc) {
     document.querySelectorAll('mark.focus').forEach((m) => m.classList.remove('focus'));
     document.querySelectorAll('button.item').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.id) === id)));
-    const marks = [...document.querySelectorAll('mark')].filter((m) => m.dataset.ids.split(',').map(Number).includes(id));
+    const marks = [...document.querySelectorAll('#doc mark')].filter((m) => m.dataset.ids.split(',').map(Number).includes(id));
     marks.forEach((m) => m.classList.add('focus'));
     const target = scrollDoc ? marks[0] : document.querySelector('button.item[data-id="' + id + '"]');
     if (target) target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
@@ -217,14 +233,25 @@
 
   function qCount() {
     const all = [...document.querySelectorAll('#questions .qcard')];
+    renderPreview();
     $('#q-count').textContent = all.length ? all.filter((l) => l.querySelector('input').checked).length + ' of ' + all.length + ' selected' : '';
+  }
+  function questionsList() {
+    return [...document.querySelectorAll('#questions .qcard')].filter((l) => l.querySelector('input').checked).map((l) => l.querySelector('textarea').value.trim()).filter(Boolean);
+  }
+  function renderPreview() {
+    const box = $('#preview'); box.textContent = '';
+    const rows = questionsList();
+    if (!rows.length) { box.append(el('p', null, 'Select at least one question to build your message.')); return; }
+    box.append(el('p', null, 'Hi! A few questions before I start:'));
+    const ol = el('ol'); rows.forEach((r) => ol.append(el('li', null, r))); box.append(ol);
   }
   function renderQuestions() {
     const ul = $('#questions');
     ul.textContent = '';
     if (!state.questions.length) { ul.append(el('li', 'empty', 'No questions were suggested for this request.')); qCount(); return; }
     state.questions.forEach((q) => {
-      const li = el('li', 'qcard');
+      const li = el('li', 'qcard p-' + q.priority);
       const inp = el('textarea'); inp.rows = 1; inp.value = q.question; inp.setAttribute('aria-label', 'Question');
       inp.addEventListener('input', () => autosize(inp));
       const body = el('div', 'qbody');
@@ -238,6 +265,29 @@
   function autosize(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
   function autosizeVisible() { document.querySelectorAll('[role=tabpanel]:not([hidden]) textarea').forEach(autosize); }
 
+  function setRail(v, t) {
+    const has = state.items.length > 0;
+    const st = (id, s) => { $(id).dataset.state = s; $(id).setAttribute('aria-selected', String(s === 'current')); };
+    st('#s-request', v === 'request' ? 'current' : has || v === 'loading' ? 'done' : 'todo');
+    st('#s-analysis', v === 'loading' ? 'current' : has ? 'done' : 'todo');
+    ['review', 'brief', 'questions'].forEach((k) => { $('#t-' + k).disabled = !has; st('#t-' + k, v === 'results' && t === k ? 'current' : has ? 'ready' : 'locked'); });
+  }
+  function go(v) {
+    view = v;
+    $('#v-request').hidden = v !== 'request'; $('#v-loading').hidden = v !== 'loading'; $('#results').hidden = v !== 'results';
+    setRail(v, tab);
+    if (v === 'results') autosizeVisible();
+    window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+  }
+  function startLoading(text) {
+    $('#scan-text').textContent = text; go('loading');
+    const li = [...document.querySelectorAll('#stages li')]; let i = 0;
+    const tick = () => li.forEach((n, k) => { n.className = k < i ? 'ok' : k === i ? 'on' : ''; });
+    tick(); clearInterval(stageTimer);
+    stageTimer = setInterval(() => { if (i < li.length - 1) { i++; tick(); } }, 2200);
+  }
+  function stopLoading() { clearInterval(stageTimer); document.querySelectorAll('#stages li').forEach((n) => { n.className = 'ok'; }); }
+
   const TABS = ['review', 'brief', 'questions'];
   function showTab(name, focus) {
     TABS.forEach((t) => {
@@ -246,15 +296,16 @@
       $('#t-' + t).tabIndex = on ? 0 : -1;
       $('#p-' + t).hidden = !on;
     });
+    tab = name; setRail(view, name);
     autosizeVisible();
     if (focus) $('#t-' + name).focus();
   }
   TABS.forEach((t, i) => {
-    $('#t-' + t).addEventListener('click', () => showTab(t));
+    $('#t-' + t).addEventListener('click', () => { go('results'); showTab(t); });
     $('#t-' + t).addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (/^Arrow(Right|Left|Down|Up)$/.test(e.key)) {
         e.preventDefault();
-        showTab(TABS[(i + (e.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length], true);
+        showTab(TABS[(i + (/Right|Down/.test(e.key) ? 1 : TABS.length - 1)) % TABS.length], true);
       }
     });
   });
@@ -283,7 +334,7 @@
 
   $('#go').addEventListener('click', analyze);
   $('#example').addEventListener('click', () => { $('#request').value = EXAMPLE; updateCount(); $('#request').focus(); });
-  $('#clear').addEventListener('click', () => { $('#request').value = ''; updateCount(); $('#results').hidden = true; $('#steps').hidden = false; setStatus(''); $('#request').focus(); });
+  $('#clear').addEventListener('click', () => { $('#request').value = ''; updateCount(); state.items = []; $('#meter').hidden = true; go('request'); setStatus(''); $('#request').focus(); });
   $('#request').addEventListener('input', updateCount);
   $('#request').addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyze(); });
   function updateCount() { $('#count').textContent = $('#request').value.length + ' / 4000'; }
@@ -301,9 +352,13 @@
     copyText(rows.join('\n'), e.currentTarget);
   });
   $('#copy-q').addEventListener('click', (e) => {
-    const rows = [...document.querySelectorAll('#questions li')].filter((li) => li.querySelector('input[type=checkbox]') && li.querySelector('input[type=checkbox]').checked)
-      .map((li) => li.querySelector('textarea').value.trim()).filter(Boolean);
-    copyText(['Hi! A few questions before I start:', '', ...rows.map((r, i) => (i + 1) + '. ' + r)].join('\n'), e.currentTarget);
+    copyText(['Hi! A few questions before I start:', '', ...questionsList().map((r, i) => (i + 1) + '. ' + r)].join('\n'), e.currentTarget);
   });
+  $('#questions').addEventListener('input', renderPreview);
+  $('#new').addEventListener('click', () => $('#clear').click());
+  $('#s-request').addEventListener('click', () => go('request'));
+  $('#to-brief').addEventListener('click', () => showTab('brief'));
+  $('#to-q').addEventListener('click', () => showTab('questions'));
+  setRail('request', 'review');
   updateCount();
 })();

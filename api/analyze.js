@@ -25,9 +25,10 @@ async function callGemini(key, payload, signal) {
   });
 }
 
-function buildPayload(request, withSchema) {
-  const generationConfig = { temperature: 0.1, responseMimeType: 'application/json' };
+function buildPayload(request, withSchema, lowThinking) {
+  const generationConfig = { temperature: 0.1, maxOutputTokens: 4096, responseMimeType: 'application/json' };
   if (withSchema) generationConfig.responseSchema = RESPONSE_SCHEMA;
+  if (lowThinking) generationConfig.thinkingConfig = { thinkingLevel: 'low' }; // faster replies
   return {
     systemInstruction: { parts: [{ text: SYSTEM }] },
     contents: [{
@@ -57,13 +58,17 @@ module.exports = async function handler(req, res) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 28000);
   try {
-    let withSchema = true;
+    // If Gemini rejects a setting (HTTP 400), fall back to simpler settings.
+    const configs = [[true, true], [true, false], [false, false]];
+    let step = 0;
     let retried = false;
     let r;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      r = await callGemini(key, buildPayload(request, withSchema), ctrl.signal);
+    while (true) {
+      r = await callGemini(key, buildPayload(request, configs[step][0], configs[step][1]), ctrl.signal);
       if (r.ok) break;
-      if (r.status === 400 && withSchema) { withSchema = false; continue; }
+      const detail = await r.clone().text().catch(() => '');
+      console.error('Gemini error', r.status, MODEL, detail.slice(0, 400));
+      if (r.status === 400 && step < configs.length - 1) { step++; continue; }
       if ([429, 500, 503].includes(r.status) && !retried) { retried = true; await sleep(1200); continue; }
       break;
     }
@@ -83,6 +88,7 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({ text: request, items: clean.items, questions: clean.questions, dropped: clean.dropped, model: MODEL });
   } catch (e) {
     const timeout = e && e.name === 'AbortError';
+    console.error('analyze failed', timeout ? 'timeout after 28s' : e);
     return res.status(timeout ? 504 : 500).json({ error: timeout ? 'The AI took too long. Try again.' : 'Something went wrong on the server. Try again.' });
   } finally {
     clearTimeout(timer);

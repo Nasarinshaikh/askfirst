@@ -23,7 +23,8 @@
   function setBusy(b) {
     const go = $('#go');
     go.disabled = b;
-    go.textContent = b ? 'Reviewing…' : 'Review request';
+    go.classList.toggle('loading', b);
+    $('#go-t').textContent = b ? 'Reviewing…' : 'Review request';
     if (b) setStatus('Reading the request. This takes a few seconds.');
   }
 
@@ -48,6 +49,7 @@
         return;
       }
       renderAll(data.dropped);
+      $('#steps').hidden = true;
       $('#results').hidden = false;
       setStatus('Review ready: ' + plural(state.items.length, 'points') + ' found.');
       $('#results').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
@@ -66,11 +68,11 @@
     $('#dropped').textContent = dropped ? dropped + ' AI point(s) removed because their quote was not found in the request.' : '';
     renderDoc();
     renderReview();
-    $('#brief').value = buildBrief();
+    renderBrief();
     renderChecklist(defaultChecklist());
     renderQuestions();
     $('#t-review').textContent = 'Review (' + state.items.length + ')';
-    $('#t-questions').textContent = 'Questions for the client (' + state.questions.length + ')';
+    $('#t-questions').textContent = 'Questions (' + state.questions.length + ')';
     showTab('review');
   }
 
@@ -109,6 +111,7 @@
         const traceable = !!it.range;
         const node = el(traceable ? 'button' : 'div', 'item ' + it.status);
         if (traceable) { node.type = 'button'; node.setAttribute('aria-pressed', 'false'); node.dataset.id = it.id; node.addEventListener('click', () => focusItem(it.id, true)); }
+        node.append(el('span', 'badge ' + it.status, { confirmed: 'Confirmed', unclear: 'Unclear', missing: 'Missing' }[it.status]));
         node.append(el('span', 'lab', it.label));
         if (it.quote) node.append(el('span', 'q', '“' + it.quote + '”'));
         if (it.note) node.append(el('span', 'n', it.note));
@@ -130,35 +133,54 @@
   }
 
   // Draft brief: only confirmed details; everything else is To be confirmed.
-  function buildBrief() {
+  function briefSections() {
     const conf = state.items.filter((i) => i.status === 'confirmed');
-    const said = (i) => '- ' + i.label + ' (client said: “' + i.quote + '”)';
-    const lines = ['PROJECT BRIEF (draft, based only on what the client confirmed)', ''];
-    const sections = [['Deliverables', ['deliverable']], ['Features', ['feature']], ['Constraints', ['constraint']], ['Dates and deadline', ['date']], ['Responsibilities', ['responsibility']]];
+    const said = (i) => i.label + ' (client said: “' + i.quote + '”)';
+    const secs = [];
     const used = new Set();
-    sections.forEach(([title, cats]) => {
+    [['Deliverables', ['deliverable']], ['Features', ['feature']], ['Constraints', ['constraint']], ['Dates and deadline', ['date']], ['Responsibilities', ['responsibility']]].forEach(([t, cats]) => {
       const list = conf.filter((i) => cats.includes(i.category));
       list.forEach((i) => used.add(i.id));
-      lines.push(title.toUpperCase());
-      lines.push(...(list.length ? list.map(said) : ['- To be confirmed']));
-      lines.push('');
+      secs.push({ t, rows: list.length ? list.map(said) : ['To be confirmed'] });
     });
     const other = conf.filter((i) => !used.has(i.id));
-    if (other.length) { lines.push('OTHER CONFIRMED DETAILS', ...other.map(said), ''); }
+    if (other.length) secs.push({ t: 'Other confirmed details', rows: other.map(said) });
     const unclear = state.items.filter((i) => i.status === 'unclear');
-    if (unclear.length) {
-      lines.push('NEEDS THE CLIENT’S ANSWER');
-      unclear.forEach((i) => lines.push('- ' + i.label + ': “' + i.quote + '”' + (i.note ? ' (' + i.note + ')' : '')));
-      lines.push('');
-    }
+    if (unclear.length) secs.push({ t: 'Needs the client’s answer', rows: unclear.map((i) => i.label + ': “' + i.quote + '”' + (i.note ? ' (' + i.note + ')' : '')) });
     const missing = state.items.filter((i) => i.status === 'missing');
-    if (missing.length) {
-      lines.push('NOT YET DECIDED');
-      missing.forEach((i) => lines.push('- ' + i.label + ': To be confirmed'));
+    if (missing.length) secs.push({ t: 'Not yet decided', rows: missing.map((i) => i.label + ': To be confirmed') });
+    return secs;
+  }
+  function renderBrief() {
+    const box = $('#brief');
+    box.textContent = '';
+    briefSections().forEach((s) => {
+      const sec = el('section', 'bsec');
+      sec.append(el('h4', null, s.t));
+      const ul = el('ul');
+      s.rows.forEach((r) => {
+        const li = el('li', /To be confirmed$/.test(r) ? 'tbc' : null, r);
+        li.contentEditable = 'true';
+        li.spellcheck = false;
+        ul.append(li);
+      });
+      sec.append(ul);
+      box.append(sec);
+    });
+    const o = el('section', 'bsec');
+    o.append(el('h4', null, 'Original request'), el('blockquote', null, '“' + state.text + '”'));
+    box.append(o);
+  }
+  function briefText() {
+    const lines = ['PROJECT BRIEF (draft, based only on what the client confirmed)', ''];
+    document.querySelectorAll('#brief .bsec').forEach((sec) => {
+      lines.push(sec.querySelector('h4').textContent.toUpperCase());
+      const bq = sec.querySelector('blockquote');
+      if (bq) lines.push(bq.textContent);
+      else sec.querySelectorAll('li').forEach((li) => { const t = li.textContent.trim(); if (t) lines.push('- ' + t); });
       lines.push('');
-    }
-    lines.push('ORIGINAL REQUEST', '“' + state.text + '”');
-    return lines.join('\n');
+    });
+    return lines.join('\n').trim();
   }
 
   function defaultChecklist() {
@@ -166,31 +188,51 @@
     return rows.length ? rows : ['Deliverables: To be confirmed'];
   }
 
+  function chkBox(checked, label, onChange) {
+    const lab = el('label', 'chk');
+    const cb = el('input'); cb.type = 'checkbox'; cb.checked = !!checked; cb.setAttribute('aria-label', label);
+    cb.addEventListener('change', onChange);
+    lab.append(cb, el('span', 'box'));
+    return lab;
+  }
+  function progress() {
+    const rows = [...document.querySelectorAll('#checklist li')];
+    const done = rows.filter((l) => l.querySelector('input').checked).length;
+    $('#prog-t').textContent = done + ' of ' + rows.length + ' done';
+    $('#prog-b').style.width = (rows.length ? (done / rows.length) * 100 : 0) + '%';
+  }
   function addCheckRow(text) {
-    const li = el('li');
-    const cb = el('input'); cb.type = 'checkbox'; cb.setAttribute('aria-label', 'Done');
-    const inp = el('textarea'); inp.rows = 1; inp.value = text; inp.setAttribute('aria-label', 'Checklist item'); inp.addEventListener('input', () => autosize(inp));
+    const li = el('li', 'task');
+    const inp = el('textarea'); inp.rows = 1; inp.value = text; inp.setAttribute('aria-label', 'Checklist item');
+    inp.addEventListener('input', () => autosize(inp));
     const rm = el('button', 'icon-btn', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove item');
-    rm.addEventListener('click', () => li.remove());
-    li.append(cb, inp, rm);
+    rm.addEventListener('click', () => { li.remove(); progress(); });
+    li.append(chkBox(false, 'Done', (e) => { li.classList.toggle('done', e.target.checked); progress(); }), inp, rm);
     $('#checklist').append(li);
     autosize(inp);
+    progress();
     return inp;
   }
-  function renderChecklist(rows) { $('#checklist').textContent = ''; rows.forEach(addCheckRow); }
+  function renderChecklist(rows) { $('#checklist').textContent = ''; rows.forEach(addCheckRow); progress(); }
 
+  function qCount() {
+    const all = [...document.querySelectorAll('#questions .qcard')];
+    $('#q-count').textContent = all.length ? all.filter((l) => l.querySelector('input').checked).length + ' of ' + all.length + ' selected' : '';
+  }
   function renderQuestions() {
     const ul = $('#questions');
     ul.textContent = '';
-    if (!state.questions.length) { ul.append(el('li', 'empty', 'No questions were suggested. Add your own below the brief.')); return; }
+    if (!state.questions.length) { ul.append(el('li', 'empty', 'No questions were suggested for this request.')); qCount(); return; }
     state.questions.forEach((q) => {
-      const li = el('li');
-      const cb = el('input'); cb.type = 'checkbox'; cb.checked = true; cb.setAttribute('aria-label', 'Include this question');
-      const pri = el('span', 'pri ' + q.priority, q.priority);
-      const inp = el('textarea'); inp.rows = 1; inp.value = q.question; inp.setAttribute('aria-label', 'Question'); inp.addEventListener('input', () => autosize(inp));
-      li.append(cb, pri, inp);
+      const li = el('li', 'qcard');
+      const inp = el('textarea'); inp.rows = 1; inp.value = q.question; inp.setAttribute('aria-label', 'Question');
+      inp.addEventListener('input', () => autosize(inp));
+      const body = el('div', 'qbody');
+      body.append(el('span', 'pri ' + q.priority, q.priority), inp);
+      li.append(chkBox(true, 'Include this question', (e) => { li.classList.toggle('off', !e.target.checked); qCount(); }), body);
       ul.append(li);
     });
+    qCount();
   }
 
   function autosize(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
@@ -216,9 +258,14 @@
       }
     });
   });
-  $('#brief').addEventListener('input', () => autosize($('#brief')));
   $('#rebuild').addEventListener('click', () => setTimeout(autosizeVisible, 0));
   window.addEventListener('resize', autosizeVisible);
+
+  function toast(msg) {
+    const t = el('div', 'toast', msg);
+    $('#toasts').append(t);
+    setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 2200);
+  }
 
   async function copyText(text, btn) {
     try { await navigator.clipboard.writeText(text); }
@@ -229,20 +276,21 @@
       t.remove();
     }
     const old = btn.textContent;
-    btn.textContent = 'Copied';
+    toast('Copied to your clipboard');
+    btn.textContent = 'Copied ✓';
     setTimeout(() => { btn.textContent = old; }, 1500);
   }
 
   $('#go').addEventListener('click', analyze);
   $('#example').addEventListener('click', () => { $('#request').value = EXAMPLE; updateCount(); $('#request').focus(); });
-  $('#clear').addEventListener('click', () => { $('#request').value = ''; updateCount(); $('#results').hidden = true; setStatus(''); $('#request').focus(); });
+  $('#clear').addEventListener('click', () => { $('#request').value = ''; updateCount(); $('#results').hidden = true; $('#steps').hidden = false; setStatus(''); $('#request').focus(); });
   $('#request').addEventListener('input', updateCount);
   $('#request').addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyze(); });
   function updateCount() { $('#count').textContent = $('#request').value.length + ' / 4000'; }
 
-  $('#copy-brief').addEventListener('click', (e) => copyText($('#brief').value, e.currentTarget));
+  $('#copy-brief').addEventListener('click', (e) => copyText(briefText(), e.currentTarget));
   $('#rebuild').addEventListener('click', () => {
-    if (window.confirm('Replace your edits with a fresh brief built from the review?')) $('#brief').value = buildBrief();
+    if (window.confirm('Replace your edits with a fresh brief built from the review?')) { renderBrief(); toast('Brief rebuilt from the review'); }
   });
   $('#add-check').addEventListener('click', () => addCheckRow('').focus());
   $('#copy-check').addEventListener('click', (e) => {

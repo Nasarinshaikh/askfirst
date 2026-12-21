@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BriefReady: ask before you build</title>
-<meta name="description" content="Paste a client's project request. BriefReady separates what is confirmed from what is unclear or missing, and drafts an editable brief and the questions to ask.">
+<meta name="description" content="Paste a client's project request. BriefReady separates what is confirmed from what is unclear or missing, catches conflicts, offers clarification choices, checks client replies for scope changes, and drafts an editable brief and questions.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f1b2d'/%3E%3Cpath d='M8 10.5h16M8 15.5h9' stroke='%23e9e4d8' stroke-width='2.2' stroke-linecap='round'/%3E%3Cpath d='M8 22l3.4 3.4L19.5 18' stroke='%234fb3a9' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -28,6 +29,7 @@
       <button class="step" id="t-review" role="tab" aria-controls="p-review" type="button"><span class="num">3</span><span class="txt">Review</span><span class="cnt" id="c-review"></span></button>
       <button class="step" id="t-brief" role="tab" aria-controls="p-brief" type="button"><span class="num">4</span><span class="txt">Brief</span></button>
       <button class="step" id="t-questions" role="tab" aria-controls="p-questions" type="button"><span class="num">5</span><span class="txt">Questions</span><span class="cnt" id="c-questions"></span></button>
+      <button class="step" id="t-reply" role="tab" aria-controls="p-reply" type="button"><span class="num">6</span><span class="txt">Reply</span><span class="cnt" id="c-reply"></span></button>
     </div>
     <div class="meter" id="meter" hidden>
       <p class="kicker">Findings</p>
@@ -42,13 +44,13 @@
   </nav>
 
   <main class="stage">
-    <div class="guide" id="guide" aria-live="polite"><div class="gtop"><b id="g-step"></b><span id="g-text"></span></div><div class="gbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="guide" id="guide" aria-live="polite"><div class="gtop"><b id="g-step"></b><span id="g-text"></span></div><div class="gbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
     <section class="view" id="v-request" aria-labelledby="h1">
       <div class="intro">
         <div>
           <p class="kicker teal">Project brief review</p>
           <h1 id="h1">Know what the client <em>actually</em> said.</h1>
-          <p class="lede">Paste a project request. BriefReady quotes their exact words, separates what is confirmed from what is unclear or missing, and drafts the questions to ask before you start.</p>
+          <p class="lede">Paste a project request. BriefReady quotes their exact words, catches conflicts, offers clarification choices, and drafts the brief and questions to ask before you start.</p>
           <div class="composer">
             <label class="sr" for="request">Client request</label>
             <textarea id="request" rows="6" maxlength="4000" placeholder="Paste a message like: “Need a modern website for my bakery ASAP. Simple, with online ordering. Budget is small.”"></textarea>
@@ -59,14 +61,17 @@
               <button id="go" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span id="go-t">Review request</span></button>
             </div>
           </div>
-          <p id="status" class="status" role="status" aria-live="polite"></p>
+          <div class="status-row">
+            <p id="status" class="status" role="status" aria-live="polite"></p>
+            <button id="retry-btn" class="btn sm" type="button" hidden>Retry</button>
+          </div>
         </div>
         <aside class="sample" aria-label="Example of the analysis">
           <p class="kicker">Example of what you get</p>
-          <p class="sample-t">“Need a <mark class="m-unclear">modern</mark> website <mark class="m-unclear">ASAP</mark>. Also add a <mark class="m-confirmed">blog page</mark>.”</p>
+          <p class="sample-t">“Need a <mark class="m-unclear">modern</mark> <mark class="m-conflict">one-page website</mark> <mark class="m-unclear">ASAP</mark>. Also add a <mark class="m-conflict">separate blog page</mark>.”</p>
           <ul class="sample-l">
-            <li><i class="ico confirmed">✓</i><span><b>Blog page</b> is confirmed and quoted</span></li>
-            <li><i class="ico unclear">!</i><span><b>“modern”</b> is unclear: which style?</span></li>
+            <li><i class="ico conflict">⇄</i><span><b>Conflict caught:</b> “one-page” vs “separate blog page”</span></li>
+            <li><i class="ico unclear">!</i><span><b>“modern”</b> gets “Which did you mean?” choices</span></li>
             <li><i class="ico unclear">!</i><span><b>“ASAP”</b> is unclear: what date?</span></li>
             <li><i class="ico missing">?</i><span><b>Who writes the content?</b> is missing</span></li>
           </ul>
@@ -79,7 +84,7 @@
       <h2 class="display">Reading the request…</h2>
       <div class="scan"><div id="scan-text" class="doc"></div><div class="scanline" aria-hidden="true"></div></div>
       <ol class="stages" id="stages">
-        <li>Reading the request</li><li>Quoting the evidence</li><li>Checking every quote against your text</li><li>Drafting the brief and questions</li>
+        <li>Reading the request</li><li>Quoting the evidence &amp; spotting conflicts</li><li>Checking every quote against your text</li><li>Drafting choices, brief and questions</li>
       </ol>
     </section>
 
@@ -92,9 +97,12 @@
           <aside class="source" aria-labelledby="doc-h">
             <h3 id="doc-h" class="kicker">Original request</h3>
             <div id="doc" class="doc" tabindex="0" aria-label="Original request with marked phrases"></div>
-            <p class="muted small">Select a finding to see its phrase here.</p>
+            <p class="muted small">Select a finding or conflict to highlight its phrase here.</p>
           </aside>
-          <div id="review" data-filter="all"></div>
+          <div>
+            <section id="conflicts-box" class="conflicts-box" hidden aria-label="Detected conflicts"></section>
+            <div id="review" data-filter="all"></div>
+          </div>
         </div>
         <div class="foot-nav"><button id="to-brief" class="btn primary" type="button">Continue to brief →</button></div>
       </section>
@@ -135,17 +143,60 @@
       <section class="view" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
         <div class="head"><div><p class="kicker teal">Client message</p><h2 class="display">Questions for the client</h2></div><span class="muted small" id="q-count"></span></div>
         <div class="q-grid">
-          <div><p class="muted small">Most important first. Edit the wording or untick any you don't need.</p><ul id="questions" class="questions"></ul>
+          <div><p class="muted small">Most important first. Any “Which did you mean?” choices you ticked in Review are included below. Edit wording or untick any you don't need.</p><ul id="questions" class="questions"></ul>
           <button id="add-q" class="btn" type="button">+ Add your own question</button></div>
           <aside class="preview"><p class="kicker">Message preview</p><div id="preview" class="msg"></div>
             <button id="copy-q" class="btn primary" type="button">Copy questions</button></aside>
         </div>
-        <div class="foot-nav"><button id="again" class="btn" type="button">Start a new request</button></div>
+        <div class="foot-nav foot-split">
+          <button id="again" class="btn" type="button">Start a new request</button>
+          <button id="to-reply" class="btn primary" type="button">Check a client reply →</button>
+        </div>
+      </section>
+
+      <section class="view" id="p-reply" role="tabpanel" aria-labelledby="t-reply" hidden>
+        <div class="head"><div><p class="kicker teal">Scope-change check</p><h2 class="display">Check a client reply</h2></div></div>
+        <p class="lede reply-lede">Paste a later email or chat message from the client. BriefReady quotes their exact words and separates what is <b>answered</b>, <b>changed</b>, or <b>newly added</b>—nothing updates your brief until you approve each item.</p>
+        <div class="composer reply-composer">
+          <label class="sr" for="reply-input">Client reply or later message</label>
+          <textarea id="reply-input" rows="4" maxlength="4000" placeholder="Paste the client's reply here, e.g. “Let's go with minimal and clean design. Deadline is 15 Jan 2027. Also add a contact form with WhatsApp.”"></textarea>
+          <div class="composer-bar">
+            <span id="reply-count" class="muted count" aria-hidden="true">0 / 4000</span>
+            <button id="reply-clear" class="btn quiet" type="button">Clear</button>
+            <button id="reply-example" class="btn" type="button">Use sample reply</button>
+            <button id="reply-go" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span id="reply-go-t">Check reply</span></button>
+          </div>
+        </div>
+        <div class="status-row">
+          <p id="reply-status" class="status" role="status" aria-live="polite"></p>
+          <button id="reply-retry" class="btn sm" type="button" hidden>Retry</button>
+        </div>
+        <div id="reply-results" class="reply-results" hidden>
+          <div class="review-grid">
+            <aside class="source" aria-labelledby="reply-doc-h">
+              <h3 id="reply-doc-h" class="kicker">Client reply</h3>
+              <div id="reply-doc" class="doc" tabindex="0" aria-label="Client reply with marked phrases"></div>
+              <p class="muted small">Select a change to highlight its quote here.</p>
+            </aside>
+            <div>
+              <div class="reply-bar">
+                <p id="reply-summary" class="muted small"></p>
+                <button id="reply-approve-all" class="btn sm" type="button">Approve all pending</button>
+              </div>
+              <div id="reply-list"></div>
+              <p id="reply-dropped" class="muted small"></p>
+            </div>
+          </div>
+          <div class="foot-nav foot-split">
+            <button id="reply-to-review" class="btn" type="button">← Back to Review</button>
+            <button id="reply-to-brief" class="btn primary" type="button">View updated Brief →</button>
+          </div>
+        </div>
       </section>
     </div>
   </main>
 </div>
-<footer class="foot"><p>Your text is sent to Google's Gemini API to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it.</p></footer>
+<footer class="foot"><p>Your text is sent to Google's Gemini API (free tier; fallback models configured server-side) to be analysed and is not stored by this site. Don't paste passwords or confidential details. The AI can miss things or misread them, so check every item before you rely on it. · <a href="https://github.com/Nasarinshaikh/askfirst" target="_blank" rel="noopener">Source &amp; disclosures on GitHub</a></p></footer>
 <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

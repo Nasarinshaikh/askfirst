@@ -42,6 +42,7 @@
   </nav>
 
   <main class="stage">
+    <div class="guide" id="guide" aria-live="polite"><div class="gtop"><b id="g-step"></b><span id="g-text"></span></div><div class="gbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
     <section class="view" id="v-request" aria-labelledby="h1">
       <div class="intro">
         <div>
@@ -74,7 +75,7 @@
     </section>
 
     <section class="view" id="v-loading" aria-live="polite" hidden>
-      <p class="kicker teal">Step 2 · Analysis</p>
+      <p class="kicker teal">Analysis</p>
       <h2 class="display">Reading the request…</h2>
       <div class="scan"><div id="scan-text" class="doc"></div><div class="scanline" aria-hidden="true"></div></div>
       <ol class="stages" id="stages">
@@ -84,8 +85,9 @@
 
     <div id="results" hidden>
       <section class="view" id="p-review" role="tabpanel" aria-labelledby="t-review" hidden>
-        <div class="head"><div><p class="kicker teal">Step 3</p><h2 class="display">Review</h2></div>
+        <div class="head"><div><p class="kicker teal">Findings</p><h2 class="display">Review</h2></div>
           <div class="filters" role="group" aria-label="Filter findings" id="filters"></div></div>
+        <div class="ready"><p id="ready-t"></p><div class="rbar" aria-hidden="true"><i id="r-fill"></i></div></div>
         <div class="review-grid">
           <aside class="source" aria-labelledby="doc-h">
             <h3 id="doc-h" class="kicker">Original request</h3>
@@ -100,19 +102,30 @@
       <section class="view" id="p-brief" role="tabpanel" aria-labelledby="t-brief" hidden>
         <div class="brief-grid">
           <article class="paper">
-            <p class="kicker teal">Step 4 · Draft, from confirmed details only</p>
-            <h2 class="display">Project brief</h2>
-            <p class="muted small">Click any line to edit it. Anything unresolved says To be confirmed.</p>
-            <div id="brief" class="brief"></div>
-            <div class="row">
-              <button id="copy-brief" class="btn primary" type="button">Copy brief</button>
-              <button id="rebuild" class="btn" type="button">Rebuild from review</button>
+            <div class="toolbar" role="toolbar" aria-label="Document actions">
+              <button id="copy-brief" class="btn sm primary" type="button">Copy</button>
+              <button id="dl-md" class="btn sm" type="button">Download .md</button>
+              <button id="print" class="btn sm" type="button">Print / Save as PDF</button>
+              <button id="rebuild" class="btn sm quiet" type="button">Rebuild from review</button>
+              <label class="sw"><input type="checkbox" id="tg-quotes" checked><span class="track"></span>Show client quotes</label>
             </div>
+            <header class="dochead">
+              <p class="kicker teal">Project brief · Draft</p>
+              <h2 id="doc-title" class="display" contenteditable="true" spellcheck="false" data-ph="Project name" role="textbox" aria-label="Project name"></h2>
+              <dl class="meta">
+                <div><dt>Prepared for</dt><dd id="m-for" contenteditable="true" spellcheck="false" data-ph="Client name" role="textbox" aria-label="Prepared for"></dd></div>
+                <div><dt>Prepared by</dt><dd id="m-by" contenteditable="true" spellcheck="false" data-ph="Your name" role="textbox" aria-label="Prepared by"></dd></div>
+                <div><dt>Date</dt><dd id="m-date"></dd></div>
+                <div><dt>Basis</dt><dd id="m-basis"></dd></div>
+              </dl>
+              <p class="muted small">Based only on details the client confirmed. Click any line to edit.</p>
+            </header>
+            <div id="brief" class="brief"></div>
           </article>
           <aside class="tools">
             <div class="paper-head"><h3 class="kicker">Deliverables checklist</h3><span class="muted small" id="prog-t">0 of 0 done</span></div>
             <div class="bar-track" aria-hidden="true"><div id="prog-b" class="bar-fill"></div></div>
-            <ul id="checklist" class="checklist"></ul>
+            <div id="checklist"></div>
             <div class="row"><button id="add-check" class="btn" type="button">Add item</button><button id="copy-check" class="btn" type="button">Copy checklist</button></div>
             <div class="foot-nav"><button id="to-q" class="btn primary" type="button">Continue to questions →</button></div>
           </aside>
@@ -120,12 +133,14 @@
       </section>
 
       <section class="view" id="p-questions" role="tabpanel" aria-labelledby="t-questions" hidden>
-        <div class="head"><div><p class="kicker teal">Step 5</p><h2 class="display">Questions for the client</h2></div><span class="muted small" id="q-count"></span></div>
+        <div class="head"><div><p class="kicker teal">Client message</p><h2 class="display">Questions for the client</h2></div><span class="muted small" id="q-count"></span></div>
         <div class="q-grid">
-          <div><p class="muted small">Most important first. Edit the wording or untick any you don't need.</p><ul id="questions" class="questions"></ul></div>
+          <div><p class="muted small">Most important first. Edit the wording or untick any you don't need.</p><ul id="questions" class="questions"></ul>
+          <button id="add-q" class="btn" type="button">+ Add your own question</button></div>
           <aside class="preview"><p class="kicker">Message preview</p><div id="preview" class="msg"></div>
             <button id="copy-q" class="btn primary" type="button">Copy questions</button></aside>
         </div>
+        <div class="foot-nav"><button id="again" class="btn" type="button">Start a new request</button></div>
       </section>
     </div>
   </main>

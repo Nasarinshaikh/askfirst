@@ -1,14 +1,13 @@
-# BriefReady: Ask before you build (team AskFirst)
+# BriefReady: Ask before you build (AskFirst)
 
-**CodeWarriors India 2026 | Round 2: The Build**  
-Team: **AskFirst** | Solo participant & Team Leader: **Nasarin Shaikh**
+Team: **AskFirst** | Built by: **Nasarin Shaikh**
 
 Paste a client's project request. BriefReady separates what is **Confirmed** from what is **Unclear** or **Missing**, quotes the client's own words, catches **conflicts**, offers **“Which did you mean?”** clarification choices, drafts an editable brief and deliverables checklist (unresolved details say "To be confirmed"), and suggests prioritised questions to send back.
 
 When the client responds later, use the **Reply** step to check their message against the original request—BriefReady quotes their exact words and separates what is **Answered**, **Changed**, or **Added**. Nothing updates your brief until you approve each item.
 
-## Three improvements delivered (from Round 1 plan)
-| Improvement | What the user gets | How it is enforced |
+## Key capabilities
+| Capability | What the user gets | How it is enforced |
 | --- | --- | --- |
 | **Conflict detection** | Contradictions caught before work starts | Both `quoteA` and `quoteB` are verified against the request and shown together in the Review step with one neutral question. |
 | **“Which did you mean?” options** | Neutral choices for vague wording (e.g. “modern”, “ASAP”) | Clicking choice chips adds them to the client Questions list; the item stays **Unclear** until the client chooses. |
@@ -56,8 +55,8 @@ Open the address it prints.
 - AI can miss or misread details; the user reviews and edits everything, and nothing is applied or sent to a client automatically.
 - A basic per-IP limit and a 4,000-character cap protect the free quota.
 
-## Team contribution & disclosure
-- **Nasarin Shaikh** (Team Leader & solo participant): research, design, front end, back end, AI integration, testing, and documentation.
+## Author & disclosure
+- **Nasarin Shaikh** (AskFirst): research, design, front end, back end, AI integration, testing, and documentation.
 - **AI assistance disclosure:** Planned and written with help from Claude (Anthropic), then reviewed and tested by Nasarin Shaikh. Templates/boilerplate: none.
 
 ## Known limits

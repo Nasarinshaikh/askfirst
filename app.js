@@ -1,9 +1,19 @@
 (() => {
   'use strict';
   const $ = (s) => document.querySelector(s);
-  const state = { text: '', items: [], questions: [] };
-  let view = 'request', tab = 'review', stageTimer;
+  const state = {
+    text: '',
+    items: [],
+    conflicts: [],
+    questions: [],
+    dropped: 0,
+    replyText: '',
+    replyChanges: [],
+    replyDropped: 0
+  };
+  let view = 'request', tab = 'review', stageTimer, nextItemId = 0;
   const EXAMPLE = 'Need a modern one-page website for my bakery ASAP. It should be simple and easy to use. Also add a separate blog page and online ordering. I will send the logo later. Budget is not big.';
+  const SAMPLE_REPLY = "Let's go with minimal and clean design. Let's make it a multi-page site with a separate blog page. Deadline is 15 January 2027. I'll provide the text and logo, you source stock images. Also add a contact form with WhatsApp integration.";
   const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function el(tag, cls, text) {
@@ -13,12 +23,23 @@
     return e;
   }
   const byId = (id) => state.items.find((i) => i.id === id);
-  const plural = (n, w) => n + ' ' + w;
 
-  function setStatus(msg, kind) {
+  function setStatus(msg, kind, retryFn) {
     const s = $('#status');
     s.textContent = msg || '';
     s.className = 'status' + (kind === 'error' ? ' error' : '');
+    const rb = $('#retry-btn');
+    rb.hidden = !retryFn;
+    rb.onclick = retryFn || null;
+  }
+
+  function setReplyStatus(msg, kind, retryFn) {
+    const s = $('#reply-status');
+    s.textContent = msg || '';
+    s.className = 'status' + (kind === 'error' ? ' error' : '');
+    const rb = $('#reply-retry');
+    rb.hidden = !retryFn;
+    rb.onclick = retryFn || null;
   }
 
   function setBusy(b) {
@@ -27,6 +48,14 @@
     go.classList.toggle('loading', b);
     $('#go-t').textContent = b ? 'Reviewing…' : 'Review request';
     if (b) setStatus('Reading the request. This takes a few seconds.');
+  }
+
+  function setReplyBusy(b) {
+    const btn = $('#reply-go');
+    btn.disabled = b;
+    btn.classList.toggle('loading', b);
+    $('#reply-go-t').textContent = b ? 'Checking…' : 'Check reply';
+    if (b) setReplyStatus('Comparing the reply against your original request…');
   }
 
   async function analyze() {
@@ -42,82 +71,182 @@
         body: JSON.stringify({ request: text })
       });
       const data = await r.json().catch(() => ({}));
-      await new Promise((res) => setTimeout(res, Math.max(0, 1800 - (Date.now() - t0))));
+      await new Promise((res) => setTimeout(res, Math.max(0, 1200 - (Date.now() - t0))));
       if (!r.ok) throw new Error(data.error || 'Something went wrong. Your text is still here, so try again.');
       state.text = data.text;
-      state.items = data.items.map((it, i) => Object.assign({ id: i }, it));
-      state.questions = data.questions.map((q) => Object.assign({ on: true }, q));
-      if (!state.items.length) {
+      nextItemId = 0;
+      state.items = (data.items || []).map((it) => Object.assign({
+        id: nextItemId++,
+        options: Array.isArray(it.options) ? it.options : [],
+        pickedOptions: []
+      }, it));
+      state.conflicts = (data.conflicts || []).map((c, i) => Object.assign({ id: i }, c));
+      state.questions = (data.questions || []).map((q) => Object.assign({ on: true }, q));
+      state.dropped = data.dropped || 0;
+      state.replyText = '';
+      state.replyChanges = [];
+      state.replyDropped = 0;
+      $('#reply-input').value = '';
+      updateReplyCount();
+      $('#reply-results').hidden = true;
+      setReplyStatus('');
+      if (!state.items.length && !state.conflicts.length) {
         stopLoading(); go('request');
-        setStatus('No project details could be verified in this text. Add more detail and try again.', 'error');
+        setStatus('No project details could be verified in this text. Add more detail and try again.', 'error', analyze);
         return;
       }
       stopLoading();
-      renderAll(data.dropped);
+      renderAll(state.dropped, true);
       go('results');
       setStatus('');
     } catch (e) {
       stopLoading(); go('request');
-      setStatus(e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message, 'error');
+      const msg = e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message;
+      setStatus(msg, 'error', analyze);
     } finally {
       setBusy(false);
     }
   }
 
-  function renderAll(dropped) {
+  function updateSummaryMeters(dropped) {
     const c = (s) => state.items.filter((i) => i.status === s).length;
     $('#n-confirmed').textContent = c('confirmed') + ' confirmed';
     $('#n-unclear').textContent = c('unclear') + ' unclear';
     $('#n-missing').textContent = c('missing') + ' missing';
-    $('#meter').hidden = false;
-    $('#m-c').style.flex = c('confirmed') + ' 1 0'; $('#m-u').style.flex = c('unclear') + ' 1 0'; $('#m-m').style.flex = c('missing') + ' 1 0';
-    const f = $('#filters'); f.textContent = '';
+    $('#meter').hidden = !state.items.length;
+    $('#m-c').style.flex = c('confirmed') + ' 1 0';
+    $('#m-u').style.flex = c('unclear') + ' 1 0';
+    $('#m-m').style.flex = c('missing') + ' 1 0';
+    const f = $('#filters');
+    const activeFilter = $('#review').dataset.filter || 'all';
+    f.textContent = '';
     [['all', 'All', state.items.length], ['confirmed', 'Confirmed', c('confirmed')], ['unclear', 'Unclear', c('unclear')], ['missing', 'Missing', c('missing')]].forEach(([k, l, n]) => {
-      const b = el('button', 'flt', l + ' ' + n); b.type = 'button'; b.setAttribute('aria-pressed', String(k === 'all'));
-      b.addEventListener('click', () => { $('#review').dataset.filter = k; f.querySelectorAll('.flt').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); });
+      const b = el('button', 'flt', l + ' ' + n);
+      b.type = 'button';
+      b.setAttribute('aria-pressed', String(k === activeFilter));
+      b.addEventListener('click', () => {
+        $('#review').dataset.filter = k;
+        f.querySelectorAll('.flt').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      });
       f.append(b);
     });
-    $('#review').dataset.filter = 'all';
     const rd = c('confirmed'), tot = state.items.length;
-    $('#ready-t').textContent = rd + ' of ' + tot + ' points are ready. ' + (tot - rd ? (tot - rd) + ' need the client. Start with the amber items.' : 'Nothing is waiting on the client.');
+    const conflictNote = state.conflicts.length ? ' ' + state.conflicts.length + ' conflict' + (state.conflicts.length > 1 ? 's' : '') + ' caught.' : '';
+    $('#ready-t').textContent = rd + ' of ' + tot + ' points are confirmed.' + (tot - rd ? ' ' + (tot - rd) + ' need the client.' : ' Nothing is waiting on the client.') + conflictNote;
     $('#r-fill').style.width = (tot ? (rd / tot) * 100 : 0) + '%';
-    $('#dropped').textContent = dropped ? dropped + ' AI point(s) removed because their quote was not found in the request.' : '';
+    const totalDropped = dropped != null ? dropped : state.dropped;
+    $('#dropped').textContent = totalDropped ? totalDropped + ' AI point(s) removed because their quote was not found in the request.' : '';
+    $('#c-review').textContent = state.items.length ? String(state.items.length) : '';
+    $('#c-questions').textContent = state.questions.length ? String(state.questions.length) : '';
+    const pendingReply = state.replyChanges.filter((ch) => ch.decision === 'pending').length;
+    $('#c-reply').textContent = pendingReply ? String(pendingReply) : (state.replyChanges.length ? '✓' : '');
+  }
+
+  function renderAll(dropped, switchToReview) {
+    $('#review').dataset.filter = 'all';
+    updateSummaryMeters(dropped);
     renderDoc();
+    renderConflicts();
     renderReview();
     renderBrief();
     renderChecklist(defaultChecklist());
     renderQuestions();
-    $('#c-review').textContent = state.items.length;
-    $('#c-questions').textContent = state.questions.length;
-    showTab('review');
+    if (switchToReview) showTab('review');
   }
 
-  // Original request with underlined, quoted phrases.
+  // Re-sync derived views after a user explicitly confirms a choice or approves a reply change.
+  function refreshAfterChange(rebuildBrief) {
+    updateSummaryMeters(state.dropped);
+    renderDoc();
+    renderConflicts();
+    renderReview();
+    if (rebuildBrief) {
+      renderBrief();
+      renderChecklist(defaultChecklist());
+    }
+    renderPreview();
+    setRail(view, tab);
+  }
+
+  function isInRange(range, s, e) {
+    return range && range[0] <= s && range[1] >= e;
+  }
+
+  // Original request with underlined, quoted phrases (including paired conflict phrases).
   function renderDoc() {
     const box = $('#doc');
     box.textContent = '';
     const text = state.text;
     const cuts = new Set([0, text.length]);
     state.items.forEach((it) => { if (it.range) { cuts.add(it.range[0]); cuts.add(it.range[1]); } });
+    state.conflicts.forEach((c) => {
+      if (c.rangeA) { cuts.add(c.rangeA[0]); cuts.add(c.rangeA[1]); }
+      if (c.rangeB) { cuts.add(c.rangeB[0]); cuts.add(c.rangeB[1]); }
+    });
     const pts = [...cuts].sort((a, b) => a - b);
     for (let k = 0; k < pts.length - 1; k++) {
       const s = pts[k], e = pts[k + 1];
       if (s === e) continue;
-      const ids = state.items.filter((it) => it.range && it.range[0] <= s && it.range[1] >= e).map((it) => it.id);
+      const ids = state.items.filter((it) => isInRange(it.range, s, e)).map((it) => it.id);
+      const cids = state.conflicts.filter((c) => isInRange(c.rangeA, s, e) || isInRange(c.rangeB, s, e)).map((c) => c.id);
       const chunk = text.slice(s, e);
-      if (!ids.length) { box.append(document.createTextNode(chunk)); continue; }
-      const m = el('mark', ids.some((id) => byId(id).status === 'unclear') ? 'm-unclear' : 'm-confirmed', chunk);
+      if (!ids.length && !cids.length) { box.append(document.createTextNode(chunk)); continue; }
+      const cls = cids.length ? 'm-conflict' : ids.some((id) => byId(id) && byId(id).status === 'unclear') ? 'm-unclear' : 'm-confirmed';
+      const m = el('mark', cls, chunk);
       m.dataset.ids = ids.join(',');
-      m.addEventListener('click', () => focusItem(ids[0], false));
+      m.dataset.cids = cids.join(',');
+      m.addEventListener('click', () => {
+        if (cids.length) focusConflict(cids[0], false);
+        else if (ids.length) focusItem(ids[0], false);
+      });
       box.append(m);
     }
+  }
+
+  // Improvement 1: dedicated conflict cards pairing both phrases with one question.
+  function renderConflicts() {
+    const box = $('#conflicts-box');
+    box.textContent = '';
+    if (!state.conflicts.length) { box.hidden = true; return; }
+    box.hidden = false;
+    const h3 = el('h3', null, 'Conflicts to resolve');
+    h3.append(el('span', 'gc', String(state.conflicts.length)));
+    box.append(h3, el('p', 'muted small', 'Contradictory statements found before work starts. Neither side is marked Confirmed. Click a conflict to highlight both phrases.'));
+    state.conflicts.forEach((c) => {
+      const card = el('button', 'conflict-card');
+      card.type = 'button';
+      card.dataset.cid = String(c.id);
+      card.setAttribute('aria-pressed', 'false');
+      card.addEventListener('click', () => focusConflict(c.id, true));
+      card.append(el('span', 'ctitle', c.title));
+      const pair = el('span', 'conflict-pair');
+      pair.append(el('span', 'cquote', '“' + c.quoteA + '”'), el('span', 'cv', 'vs'), el('span', 'cquote', '“' + c.quoteB + '”'));
+      card.append(pair);
+      if (c.explanation) card.append(el('span', 'n', c.explanation));
+      if (c.question) {
+        const q = el('span', 'conflict-q');
+        q.append(el('b', null, 'Ask: '), document.createTextNode(c.question));
+        card.append(q);
+      }
+      box.append(card);
+    });
+  }
+
+  function focusConflict(cid, scrollDoc) {
+    document.querySelectorAll('#doc mark.focus').forEach((m) => m.classList.remove('focus'));
+    document.querySelectorAll('button.item').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+    document.querySelectorAll('button.conflict-card').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.cid) === cid)));
+    const marks = [...document.querySelectorAll('#doc mark')].filter((m) => (m.dataset.cids || '').split(',').filter(Boolean).map(Number).includes(cid));
+    marks.forEach((m) => m.classList.add('focus'));
+    const target = scrollDoc ? marks[0] : document.querySelector('button.conflict-card[data-cid="' + cid + '"]');
+    if (target) target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
   }
 
   const CAT = { deliverable: 'Deliverable', feature: 'Feature', constraint: 'Constraint', date: 'Date', responsibility: 'Responsibility', vague_term: 'Vague wording', decision: 'Decision', context: 'Context' };
   function renderReview() {
     const box = $('#review');
     box.textContent = '';
-    [['unclear', 'Needs clarification', 'Vague or conflicting wording. Ask the client before you build.'], ['missing', 'Missing decisions', 'Important choices the request never settles.'], ['confirmed', 'Confirmed', 'Clearly stated by the client, with the exact quote.']].forEach(([status, title, desc]) => {
+    [['unclear', 'Needs clarification', 'Vague or conflicting wording. Nothing is Confirmed until the client chooses.'], ['missing', 'Missing decisions', 'Important choices the request never settles.'], ['confirmed', 'Confirmed', 'Clearly stated by the client (or explicitly confirmed by you).']].forEach(([status, title, desc]) => {
       const group = el('div', 'group');
       group.dataset.s = status;
       const list = state.items.filter((i) => i.status === status);
@@ -130,7 +259,12 @@
         const li = el('li');
         const traceable = !!it.range;
         const node = el(traceable ? 'button' : 'div', 'item ' + it.status);
-        if (traceable) { node.type = 'button'; node.setAttribute('aria-pressed', 'false'); node.dataset.id = it.id; node.addEventListener('click', () => focusItem(it.id, true)); }
+        if (traceable) {
+          node.type = 'button';
+          node.setAttribute('aria-pressed', 'false');
+          node.dataset.id = it.id;
+          node.addEventListener('click', () => focusItem(it.id, true));
+        }
         node.append(el('i', 'ico ' + it.status, { confirmed: '✓', unclear: '!', missing: '?' }[it.status]));
         const body = el('span', 'bd');
         body.append(el('span', 'cat', CAT[it.category] || 'Detail'), el('span', 'lab', it.label));
@@ -138,6 +272,48 @@
         if (it.note) body.append(el('span', 'n', it.note));
         node.append(body);
         li.append(node);
+
+        // Improvement 2: "Which did you mean?" options for unclear items.
+        // Selecting chips adds them to the question sent to the client — nothing is Confirmed until the client chooses.
+        if (it.status === 'unclear' && Array.isArray(it.options) && it.options.length) {
+          const wrap = el('div', 'opt-wrap');
+          wrap.append(el('p', 'opt-head', 'Which did you mean? (include as choices)'));
+          const chips = el('div', 'opt-chips');
+          if (!Array.isArray(it.pickedOptions)) it.pickedOptions = [];
+          it.options.forEach((opt) => {
+            const on = it.pickedOptions.includes(opt);
+            const chip = el('button', 'opt-chip', opt);
+            chip.type = 'button';
+            chip.setAttribute('aria-pressed', String(on));
+            chip.addEventListener('click', () => {
+              const idx = it.pickedOptions.indexOf(opt);
+              if (idx >= 0) it.pickedOptions.splice(idx, 1);
+              else it.pickedOptions.push(opt);
+              renderReview();
+              renderPreview();
+            });
+            chips.append(chip);
+          });
+          wrap.append(chips);
+          wrap.append(el('p', 'opt-note', it.pickedOptions.length
+            ? 'Added to your client question preview. Remains Unclear until the client chooses.'
+            : 'Pick 1 or more choices to offer in your question. Nothing is marked Confirmed automatically.'));
+          if (it.pickedOptions.length === 1) {
+            const confirmBtn = el('button', 'btn sm opt-confirm', 'Client chose “' + it.pickedOptions[0] + '” — mark Confirmed');
+            confirmBtn.type = 'button';
+            confirmBtn.addEventListener('click', () => {
+              const chosen = it.pickedOptions[0];
+              it.status = 'confirmed';
+              it.label = it.label + ' — ' + chosen;
+              it.note = 'Confirmed from “Which did you mean?” choice.';
+              toast('Marked Confirmed — brief updated');
+              refreshAfterChange(true);
+            });
+            wrap.append(confirmBtn);
+          }
+          li.append(wrap);
+        }
+
         ul.append(li);
       });
       group.append(ul);
@@ -146,9 +322,10 @@
   }
 
   function focusItem(id, scrollDoc) {
-    document.querySelectorAll('mark.focus').forEach((m) => m.classList.remove('focus'));
+    document.querySelectorAll('#doc mark.focus').forEach((m) => m.classList.remove('focus'));
+    document.querySelectorAll('button.conflict-card').forEach((b) => b.setAttribute('aria-pressed', 'false'));
     document.querySelectorAll('button.item').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.id) === id)));
-    const marks = [...document.querySelectorAll('#doc mark')].filter((m) => m.dataset.ids.split(',').map(Number).includes(id));
+    const marks = [...document.querySelectorAll('#doc mark')].filter((m) => (m.dataset.ids || '').split(',').filter(Boolean).map(Number).includes(id));
     marks.forEach((m) => m.classList.add('focus'));
     const target = scrollDoc ? marks[0] : document.querySelector('button.item[data-id="' + id + '"]');
     if (target) target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
@@ -157,7 +334,7 @@
   // Draft brief: only confirmed details; everything else is To be confirmed.
   function briefSections() {
     const conf = state.items.filter((i) => i.status === 'confirmed');
-    const said = (i) => ({ t: i.label, q: ' — “' + i.quote + '”' });
+    const said = (i) => ({ t: i.label, q: i.quote ? ' — “' + i.quote + '”' : '' });
     const secs = [];
     const used = new Set();
     [['Deliverables', ['deliverable']], ['Features', ['feature']], ['Constraints', ['constraint']], ['Dates and deadline', ['date']], ['Responsibilities', ['responsibility']]].forEach(([t, cats]) => {
@@ -167,12 +344,19 @@
     });
     const other = conf.filter((i) => !used.has(i.id));
     if (other.length) secs.push({ t: 'Other confirmed details', rows: other.map(said) });
+    if (state.conflicts.length) {
+      secs.push({
+        t: 'Conflicts to resolve',
+        rows: state.conflicts.map((c) => ({ t: c.title, q: ': “' + c.quoteA + '” vs “' + c.quoteB + '”' + (c.question ? ' — Ask: ' + c.question : '') }))
+      });
+    }
     const unclear = state.items.filter((i) => i.status === 'unclear');
     if (unclear.length) secs.push({ t: 'Needs the client’s answer', rows: unclear.map((i) => ({ t: i.label, q: ': “' + i.quote + '”' + (i.note ? ' (' + i.note + ')' : '') })) });
     const missing = state.items.filter((i) => i.status === 'missing');
     if (missing.length) secs.push({ t: 'Not yet decided', rows: missing.map((i) => ({ t: i.label + ': To be confirmed', q: '', tbc: true })) });
     return secs;
   }
+
   function renderBrief() {
     const box = $('#brief');
     box.textContent = '';
@@ -197,7 +381,7 @@
     $('#m-date').textContent = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     $('#m-basis').textContent = conf + ' confirmed · ' + (state.items.length - conf) + ' to confirm';
   }
-  // Plain text (copy) or Markdown (download) version of the brief as currently edited.
+
   function exportBrief(md) {
     const g = (id) => $(id).textContent.trim();
     const showQ = $('#tg-quotes').checked;
@@ -266,13 +450,23 @@
     });
     progress();
   }
+
+  function pickedChoiceLines() {
+    return state.items
+      .filter((i) => i.status === 'unclear' && Array.isArray(i.pickedOptions) && i.pickedOptions.length)
+      .map((i) => 'For “' + (i.quote || i.label) + '”, which option fits best? ' + i.pickedOptions.join(' / '));
+  }
   function qCount() {
     const all = [...document.querySelectorAll('#questions .qcard')];
     renderPreview();
     $('#q-count').textContent = all.length ? all.filter((l) => l.querySelector('input').checked).length + ' of ' + all.length + ' selected' : '';
   }
   function questionsList() {
-    return [...document.querySelectorAll('#questions .qcard')].filter((l) => l.querySelector('input').checked).map((l) => l.querySelector('textarea').value.trim()).filter(Boolean);
+    const base = [...document.querySelectorAll('#questions .qcard')]
+      .filter((l) => l.querySelector('input').checked)
+      .map((l) => l.querySelector('textarea').value.trim())
+      .filter(Boolean);
+    return base.concat(pickedChoiceLines());
   }
   function renderPreview() {
     const box = $('#preview'); box.textContent = '';
@@ -309,33 +503,182 @@
     qCount();
   }
 
-  function autosize(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; }
+  // Improvement 3: Reply and scope-change check (Step 6).
+  async function checkReply() {
+    const reply = $('#reply-input').value.replace(/\r\n?/g, '\n').trim();
+    if (reply.length < 5) { setReplyStatus('Paste a client reply or later message first.', 'error'); return; }
+    setReplyBusy(true);
+    try {
+      const r = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          mode: 'reply',
+          request: state.text,
+          items: state.items.map((it) => ({ id: it.id, status: it.status, category: it.category, label: it.label, quote: it.quote })),
+          reply
+        })
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || 'Could not check the reply. Try again.');
+      state.replyText = data.replyText || reply;
+      state.replyChanges = (data.changes || []).map((ch, i) => Object.assign({ cid: i, decision: 'pending' }, ch));
+      state.replyDropped = data.dropped || 0;
+      renderReplyResults();
+      setReplyStatus('');
+    } catch (e) {
+      const msg = e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message;
+      setReplyStatus(msg, 'error', checkReply);
+    } finally {
+      setReplyBusy(false);
+    }
+  }
+
+  function renderReplyDoc() {
+    const box = $('#reply-doc');
+    box.textContent = '';
+    const text = state.replyText;
+    const cuts = new Set([0, text.length]);
+    state.replyChanges.forEach((ch) => { if (ch.range) { cuts.add(ch.range[0]); cuts.add(ch.range[1]); } });
+    const pts = [...cuts].sort((a, b) => a - b);
+    for (let k = 0; k < pts.length - 1; k++) {
+      const s = pts[k], e = pts[k + 1];
+      if (s === e) continue;
+      const matched = state.replyChanges.filter((ch) => isInRange(ch.range, s, e));
+      const chunk = text.slice(s, e);
+      if (!matched.length) { box.append(document.createTextNode(chunk)); continue; }
+      const type = matched.some((c) => c.type === 'changed') ? 'changed' : matched.some((c) => c.type === 'added') ? 'added' : 'answered';
+      const m = el('mark', 'm-reply-' + type, chunk);
+      m.dataset.rids = matched.map((c) => c.cid).join(',');
+      m.addEventListener('click', () => focusReplyChange(matched[0].cid));
+      box.append(m);
+    }
+  }
+
+  function focusReplyChange(cid) {
+    document.querySelectorAll('#reply-doc mark.focus').forEach((m) => m.classList.remove('focus'));
+    const marks = [...document.querySelectorAll('#reply-doc mark')].filter((m) => (m.dataset.rids || '').split(',').filter(Boolean).map(Number).includes(cid));
+    marks.forEach((m) => m.classList.add('focus'));
+    if (marks[0]) marks[0].scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
+  }
+
+  function applyReplyChange(ch) {
+    if (ch.decision === 'approved') return;
+    ch.decision = 'approved';
+    const existing = ch.targetId != null ? byId(ch.targetId) : null;
+    if (existing && (ch.type === 'answered' || ch.type === 'changed')) {
+      existing.status = 'confirmed';
+      existing.category = ch.category || existing.category;
+      existing.label = ch.label;
+      existing.quote = ch.quote;
+      existing.range = null;
+      existing.note = (ch.type === 'changed' ? 'Updated from client reply: ' : 'Answered in client reply: ') + (ch.explanation || '');
+      existing.options = [];
+      existing.pickedOptions = [];
+    } else {
+      state.items.push({
+        id: nextItemId++,
+        label: ch.label,
+        status: 'confirmed',
+        category: ch.category || 'feature',
+        quote: ch.quote,
+        range: null,
+        note: (ch.type === 'added' ? 'Added in client reply. ' : 'Confirmed from client reply. ') + (ch.explanation || ''),
+        options: [],
+        pickedOptions: []
+      });
+    }
+    toast('Approved — brief & checklist updated');
+    refreshAfterChange(true);
+    renderReplyResults();
+  }
+
+  function renderReplyResults() {
+    const wrap = $('#reply-results');
+    wrap.hidden = false;
+    renderReplyDoc();
+    const list = $('#reply-list');
+    list.textContent = '';
+    const count = (t) => state.replyChanges.filter((c) => c.type === t).length;
+    const pending = state.replyChanges.filter((c) => c.decision === 'pending').length;
+    $('#reply-summary').textContent = state.replyChanges.length
+      ? count('answered') + ' answered · ' + count('changed') + ' changed · ' + count('added') + ' newly added · ' + pending + ' awaiting approval'
+      : 'No verifiable answers, changes, or additions were found in this reply.';
+    $('#reply-approve-all').hidden = pending === 0;
+    $('#reply-dropped').textContent = state.replyDropped ? state.replyDropped + ' AI change(s) removed because their quote was not found in the reply.' : '';
+    const LABEL = { answered: 'Answered', changed: 'Changed', added: 'Newly added' };
+    state.replyChanges.forEach((ch) => {
+      const card = el('article', 'change-card');
+      card.dataset.type = ch.type;
+      card.dataset.decision = ch.decision;
+      const top = el('div', 'change-top');
+      top.append(el('span', 'ctype ' + ch.type, LABEL[ch.type] || ch.type), el('span', 'cat', CAT[ch.category] || 'Detail'));
+      if (ch.decision !== 'pending') top.append(el('span', 'cstate', ch.decision === 'approved' ? 'Approved ✓' : 'Ignored'));
+      card.append(top, el('strong', null, ch.label));
+      if (ch.before) card.append(el('p', 'change-before', 'Previously: ' + ch.before));
+      const qBtn = el('button', 'change-quote', '“' + ch.quote + '”');
+      qBtn.type = 'button';
+      qBtn.addEventListener('click', () => focusReplyChange(ch.cid));
+      card.append(qBtn);
+      if (ch.explanation) card.append(el('span', 'n', ch.explanation));
+      const actions = el('div', 'change-actions');
+      if (ch.decision === 'pending') {
+        const approve = el('button', 'btn sm approve', 'Approve & update brief');
+        approve.type = 'button';
+        approve.addEventListener('click', () => applyReplyChange(ch));
+        const ignore = el('button', 'btn sm quiet', 'Ignore');
+        ignore.type = 'button';
+        ignore.addEventListener('click', () => { ch.decision = 'ignored'; updateSummaryMeters(state.dropped); renderReplyResults(); });
+        actions.append(approve, ignore);
+      } else if (ch.decision === 'ignored') {
+        const undo = el('button', 'btn sm', 'Restore for review');
+        undo.type = 'button';
+        undo.addEventListener('click', () => { ch.decision = 'pending'; updateSummaryMeters(state.dropped); renderReplyResults(); });
+        actions.append(undo);
+      }
+      if (actions.childNodes.length) card.append(actions);
+      list.append(card);
+    });
+    updateSummaryMeters(state.dropped);
+  }
+
+  function autosize(t) { t.style.height = 'auto'; t.style.height = (t.scrollHeight + 6) + 'px'; }
   function autosizeVisible() { document.querySelectorAll('[role=tabpanel]:not([hidden]) textarea').forEach(autosize); }
 
   const G = {
     request: [1, 'Paste the client’s request, then choose Review request.'],
     loading: [2, 'Analysing the request. This usually takes a few seconds.'],
-    review: [3, () => { const n = state.items.filter((i) => i.status !== 'confirmed').length; return (n ? n + ' point' + (n > 1 ? 's' : '') + ' need the client’s answer. ' : 'Everything is confirmed. ') + 'Next: continue to the brief.'; }],
+    review: [3, () => {
+      const n = state.items.filter((i) => i.status !== 'confirmed').length;
+      const cf = state.conflicts.length;
+      return (cf ? cf + ' conflict' + (cf > 1 ? 's' : '') + ' caught. ' : '') + (n ? n + ' point' + (n > 1 ? 's' : '') + ' need the client’s answer. ' : 'Everything is confirmed. ') + 'Next: continue to the brief.';
+    }],
     brief: [4, 'Edit any line, then copy or export. Next: prepare the client questions.'],
-    questions: [5, 'Copy the message and send it to your client. You’re done.']
+    questions: [5, 'Copy the message to send to your client. When they reply, open Step 6.'],
+    reply: [6, 'Paste a later client message to review answered, changed, or added items before approving.']
   };
   function updateGuide(v, t) {
     const [n, x] = G[v === 'results' ? t : v];
-    $('#g-step').textContent = 'Step ' + n + ' of 5';
+    $('#g-step').textContent = 'Step ' + n + ' of 6';
     $('#g-text').textContent = typeof x === 'function' ? x() : x;
     document.querySelectorAll('#guide .gbar i').forEach((b, i) => b.classList.toggle('on', i < n));
   }
   function setRail(v, t) {
     updateGuide(v, t);
-    const has = state.items.length > 0;
+    const has = state.items.length > 0 || state.conflicts.length > 0;
     const st = (id, s) => { $(id).dataset.state = s; $(id).setAttribute('aria-selected', String(s === 'current')); };
     st('#s-request', v === 'request' ? 'current' : has || v === 'loading' ? 'done' : 'todo');
     st('#s-analysis', v === 'loading' ? 'current' : has ? 'done' : 'todo');
-    ['review', 'brief', 'questions'].forEach((k) => { $('#t-' + k).disabled = !has; st('#t-' + k, v === 'results' && t === k ? 'current' : has ? 'ready' : 'locked'); });
+    ['review', 'brief', 'questions', 'reply'].forEach((k) => {
+      $('#t-' + k).disabled = !has;
+      st('#t-' + k, v === 'results' && t === k ? 'current' : has ? 'ready' : 'locked');
+    });
   }
   function go(v) {
     view = v;
-    $('#v-request').hidden = v !== 'request'; $('#v-loading').hidden = v !== 'loading'; $('#results').hidden = v !== 'results';
+    $('#v-request').hidden = v !== 'request';
+    $('#v-loading').hidden = v !== 'loading';
+    $('#results').hidden = v !== 'results';
     setRail(v, tab);
     if (v === 'results') autosizeVisible();
     window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -349,7 +692,7 @@
   }
   function stopLoading() { clearInterval(stageTimer); document.querySelectorAll('#stages li').forEach((n) => { n.className = 'ok'; }); }
 
-  const TABS = ['review', 'brief', 'questions'];
+  const TABS = ['review', 'brief', 'questions', 'reply'];
   function showTab(name, focus) {
     TABS.forEach((t) => {
       const on = t === name;
@@ -372,6 +715,7 @@
   });
   $('#rebuild').addEventListener('click', () => setTimeout(autosizeVisible, 0));
   window.addEventListener('resize', autosizeVisible);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(autosizeVisible);
 
   function toast(msg) {
     const t = el('div', 'toast', msg);
@@ -393,16 +737,64 @@
     setTimeout(() => { btn.textContent = old; }, 1500);
   }
 
+  function resetAll() {
+    $('#request').value = '';
+    updateCount();
+    state.text = '';
+    state.items = [];
+    state.conflicts = [];
+    state.questions = [];
+    state.dropped = 0;
+    state.replyText = '';
+    state.replyChanges = [];
+    state.replyDropped = 0;
+    $('#c-review').textContent = '';
+    $('#c-questions').textContent = '';
+    $('#c-reply').textContent = '';
+    $('#reply-input').value = '';
+    updateReplyCount();
+    $('#reply-results').hidden = true;
+    setReplyStatus('');
+    $('#meter').hidden = true;
+    go('request');
+    setStatus('');
+    $('#request').focus();
+  }
+
   $('#go').addEventListener('click', analyze);
-  $('#example').addEventListener('click', () => { $('#request').value = EXAMPLE; updateCount(); $('#request').focus(); });
-  $('#clear').addEventListener('click', () => { $('#request').value = ''; updateCount(); state.items = []; $('#meter').hidden = true; go('request'); setStatus(''); $('#request').focus(); });
+  $('#example').addEventListener('click', () => { $('#request').value = EXAMPLE; updateCount(); setStatus(''); $('#request').focus(); });
+  $('#clear').addEventListener('click', resetAll);
   $('#request').addEventListener('input', updateCount);
   $('#request').addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') analyze(); });
   function updateCount() { $('#count').textContent = $('#request').value.length + ' / 4000'; }
+  function updateReplyCount() { $('#reply-count').textContent = $('#reply-input').value.length + ' / 4000'; }
+
+  $('#reply-go').addEventListener('click', checkReply);
+  $('#reply-example').addEventListener('click', () => { $('#reply-input').value = SAMPLE_REPLY; updateReplyCount(); setReplyStatus(''); $('#reply-input').focus(); });
+  $('#reply-clear').addEventListener('click', () => {
+    $('#reply-input').value = '';
+    updateReplyCount();
+    state.replyText = '';
+    state.replyChanges = [];
+    state.replyDropped = 0;
+    $('#reply-results').hidden = true;
+    setReplyStatus('');
+    updateSummaryMeters(state.dropped);
+    $('#reply-input').focus();
+  });
+  $('#reply-input').addEventListener('input', updateReplyCount);
+  $('#reply-approve-all').addEventListener('click', () => {
+    const pending = state.replyChanges.filter((ch) => ch.decision === 'pending');
+    pending.forEach((ch) => applyReplyChange(ch));
+  });
 
   $('#copy-brief').addEventListener('click', (e) => copyText(exportBrief(false), e.currentTarget));
   $('#rebuild').addEventListener('click', () => {
-    if (window.confirm('Replace your edits with a fresh brief built from the review?')) { renderBrief(); toast('Brief rebuilt from the review'); }
+    if (window.confirm('Replace your edits with a fresh brief built from the review?')) {
+      renderBrief();
+      renderChecklist(defaultChecklist());
+      toast('Brief rebuilt from the review');
+    }
   });
   $('#add-check').addEventListener('click', () => addCheckRow('').focus());
   $('#copy-check').addEventListener('click', (e) => {
@@ -426,11 +818,15 @@
     toast('Brief downloaded');
   });
   $('#print').addEventListener('click', () => window.print());
-  $('#again').addEventListener('click', () => $('#clear').click());
-  $('#new').addEventListener('click', () => $('#clear').click());
+  $('#again').addEventListener('click', resetAll);
+  $('#new').addEventListener('click', resetAll);
   $('#s-request').addEventListener('click', () => go('request'));
   $('#to-brief').addEventListener('click', () => showTab('brief'));
   $('#to-q').addEventListener('click', () => showTab('questions'));
+  $('#to-reply').addEventListener('click', () => showTab('reply'));
+  $('#reply-to-review').addEventListener('click', () => showTab('review'));
+  $('#reply-to-brief').addEventListener('click', () => showTab('brief'));
   setRail('request', 'review');
   updateCount();
+  updateReplyCount();
 })();

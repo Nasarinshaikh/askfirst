@@ -228,7 +228,15 @@
         q.append(el('b', null, 'Ask: '), document.createTextNode(c.question));
         card.append(q);
       }
-      box.append(card);
+      // Manual fallback for replies the AI did not link to either side.
+      const done = el('button', 'btn sm', 'Client resolved this');
+      done.type = 'button';
+      done.addEventListener('click', () => {
+        state.conflicts = state.conflicts.filter((x) => x.id !== c.id);
+        toast('Conflict marked resolved');
+        refreshAfterChange(true);
+      });
+      box.append(card, done);
     });
   }
 
@@ -562,11 +570,20 @@
     if (marks[0]) marks[0].scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
   }
 
+  // A conflict is settled when an approved reply updates a point on either side of it.
+  function resolveConflictsFor(item) {
+    const r = item.range;
+    if (!r) return;
+    const overlaps = (x) => x && r[0] < x[1] && x[0] < r[1];
+    state.conflicts = state.conflicts.filter((c) => !overlaps(c.rangeA) && !overlaps(c.rangeB));
+  }
+
   function applyReplyChange(ch) {
     if (ch.decision === 'approved') return;
     ch.decision = 'approved';
     const existing = ch.targetId != null ? byId(ch.targetId) : null;
     if (existing && (ch.type === 'answered' || ch.type === 'changed')) {
+      resolveConflictsFor(existing);
       existing.status = 'confirmed';
       existing.category = ch.category || existing.category;
       existing.label = ch.label;

@@ -180,3 +180,12 @@ mark.m-reply-answered{text-decoration:underline solid var(--ok) 2px;text-underli
 mark.m-reply-changed{text-decoration:underline wavy #c98a1a 2px;text-underline-offset:4px}
 mark.m-reply-added{text-decoration:underline solid var(--teal) 2px;text-underline-offset:4px}
 @media print{#p-reply{display:none!important}}
+
+.stale{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%;margin-top:4px;font-size:.85rem;font-style:italic}
+.task{flex-wrap:wrap}
+@media print{.stale{display:none!important}}
+
+.projects{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end;padding:8px 16px}
+.projects select{min-height:36px;max-width:100%;flex:1 1 180px;font:inherit}
+.history li{margin-bottom:10px;overflow-wrap:anywhere}
+@media print{.projects,.history{display:none!important}}

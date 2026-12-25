@@ -9,8 +9,32 @@
     dropped: 0,
     replyText: '',
     replyChanges: [],
-    replyDropped: 0
+    replyDropped: 0,
+    edits: {},      // brief lines the user rewrote: key -> { text, base }
+    checks: {},     // checklist rows the user touched: key -> { done, removed, text, base }
+    custom: [],     // checklist rows the user added: { id, group, text, done }
+    meta: { title: '', for: '', by: '' },
+    history: [],      // approved changes: { at, type, before, after, quote, reply }
+    projectId: null
   };
+  const META = { title: '#doc-title', for: '#m-for', by: '#m-by' };
+  let nextCustomId = 0;
+
+  // Forget all user edits (new request, reset, or an explicit rebuild of the brief).
+  function clearEdits() { state.edits = {}; state.checks = {}; state.custom = []; }
+  function clearMeta() {
+    Object.keys(META).forEach((k) => { state.meta[k] = ''; $(META[k]).textContent = ''; });
+  }
+
+  // Shown when the source line changed after the user had rewritten it: the user decides.
+  function staleNote(current, onUse, onKeep) {
+    const n = el('span', 'stale');
+    n.append(el('span', null, 'Updated since your edit: ' + current));
+    const use = el('button', 'btn sm', 'Use new wording'); use.type = 'button'; use.addEventListener('click', onUse);
+    const keep = el('button', 'btn sm quiet', 'Keep mine'); keep.type = 'button'; keep.addEventListener('click', onKeep);
+    n.append(use, keep);
+    return n;
+  }
   let view = 'request', tab = 'review', stageTimer, nextItemId = 0;
   const EXAMPLE = 'Need a modern one-page website for my bakery ASAP. It should be simple and easy to use. Also add a separate blog page and online ordering. I will send the logo later. Budget is not big.';
   const SAMPLE_REPLY = "Let's go with minimal and clean design. Let's make it a multi-page site with a separate blog page. Deadline is 15 January 2027. I'll provide the text and logo, you source stock images. Also add a contact form with WhatsApp integration.";
@@ -83,6 +107,10 @@
       state.conflicts = (data.conflicts || []).map((c, i) => Object.assign({ id: i }, c));
       state.questions = (data.questions || []).map((q) => Object.assign({ on: true }, q));
       state.dropped = data.dropped || 0;
+      clearEdits();
+      clearMeta();
+      state.history = [];
+      state.projectId = null;
       state.replyText = '';
       state.replyChanges = [];
       state.replyDropped = 0;
@@ -342,26 +370,26 @@
   // Draft brief: only confirmed details; everything else is To be confirmed.
   function briefSections() {
     const conf = state.items.filter((i) => i.status === 'confirmed');
-    const said = (i) => ({ t: i.label, q: i.quote ? ' — “' + i.quote + '”' : '' });
+    const said = (i) => ({ k: 'i' + i.id, t: i.label, q: i.quote ? ' — “' + i.quote + '”' : '' });
     const secs = [];
     const used = new Set();
     [['Deliverables', ['deliverable']], ['Features', ['feature']], ['Constraints', ['constraint']], ['Dates and deadline', ['date']], ['Responsibilities', ['responsibility']]].forEach(([t, cats]) => {
       const list = conf.filter((i) => cats.includes(i.category));
       list.forEach((i) => used.add(i.id));
-      secs.push({ t, rows: list.length ? list.map(said) : [{ t: 'To be confirmed', q: '', tbc: true }] });
+      secs.push({ t, rows: list.length ? list.map(said) : [{ k: 'empty-' + t, t: 'To be confirmed', q: '', tbc: true }] });
     });
     const other = conf.filter((i) => !used.has(i.id));
     if (other.length) secs.push({ t: 'Other confirmed details', rows: other.map(said) });
     if (state.conflicts.length) {
       secs.push({
         t: 'Conflicts to resolve',
-        rows: state.conflicts.map((c) => ({ t: c.title, q: ': “' + c.quoteA + '” vs “' + c.quoteB + '”' + (c.question ? ' — Ask: ' + c.question : '') }))
+        rows: state.conflicts.map((c) => ({ k: 'c' + c.id, t: c.title, q: ': “' + c.quoteA + '” vs “' + c.quoteB + '”' + (c.question ? ' — Ask: ' + c.question : '') }))
       });
     }
     const unclear = state.items.filter((i) => i.status === 'unclear');
-    if (unclear.length) secs.push({ t: 'Needs the client’s answer', rows: unclear.map((i) => ({ t: i.label, q: ': “' + i.quote + '”' + (i.note ? ' (' + i.note + ')' : '') })) });
+    if (unclear.length) secs.push({ t: 'Needs the client’s answer', rows: unclear.map((i) => ({ k: 'i' + i.id, t: i.label, q: ': “' + i.quote + '”' + (i.note ? ' (' + i.note + ')' : '') })) });
     const missing = state.items.filter((i) => i.status === 'missing');
-    if (missing.length) secs.push({ t: 'Not yet decided', rows: missing.map((i) => ({ t: i.label + ': To be confirmed', q: '', tbc: true })) });
+    if (missing.length) secs.push({ t: 'Not yet decided', rows: missing.map((i) => ({ k: 'i' + i.id, t: i.label + ': To be confirmed', q: '', tbc: true })) });
     return secs;
   }
 
@@ -374,9 +402,19 @@
       const ul = el('ul');
       s.rows.forEach((r) => {
         const li = el('li', r.tbc ? 'tbc' : null);
-        const t = el('span', 't', r.t); t.contentEditable = 'true'; t.spellcheck = false;
+        const edit = state.edits[r.k];
+        const t = el('span', 't', edit ? edit.text : r.t); t.contentEditable = 'true'; t.spellcheck = false;
+        t.addEventListener('input', () => {
+          const prev = state.edits[r.k];
+          state.edits[r.k] = { text: t.textContent, base: prev ? prev.base : r.t };
+        });
         li.append(t);
         if (r.q) li.append(el('span', 'qt', r.q));
+        if (edit && edit.base !== r.t) {
+          li.append(staleNote(r.t,
+            () => { delete state.edits[r.k]; renderBrief(); },
+            () => { edit.base = r.t; renderBrief(); }));
+        }
         ul.append(li);
       });
       sec.append(ul);
@@ -416,9 +454,10 @@
 
   const CL = [['deliverables', 'Deliverables', 'Nothing confirmed yet.'], ['constraints', 'Constraints, dates and responsibilities', 'None confirmed yet.'], ['confirm', 'To confirm with the client', 'Nothing left to confirm.']];
   function defaultChecklist() {
+    const row = (i) => ({ key: 'i' + i.id, text: i.label });
     const c = state.items.filter((i) => i.status === 'confirmed');
-    const lab = (cats) => c.filter((i) => cats.includes(i.category)).map((i) => i.label);
-    return { deliverables: lab(['deliverable', 'feature']), constraints: lab(['constraint', 'date', 'responsibility']), confirm: state.items.filter((i) => i.status !== 'confirmed').map((i) => i.label) };
+    const lab = (cats) => c.filter((i) => cats.includes(i.category)).map(row);
+    return { deliverables: lab(['deliverable', 'feature']), constraints: lab(['constraint', 'date', 'responsibility']), confirm: state.items.filter((i) => i.status !== 'confirmed').map(row) };
   }
 
   function chkBox(checked, label, onChange) {
@@ -434,14 +473,35 @@
     $('#prog-t').textContent = done + ' of ' + rows.length + ' done';
     $('#prog-b').style.width = (rows.length ? (done / rows.length) * 100 : 0) + '%';
   }
-  function addCheckRow(text, k) {
-    const li = el('li', 'task');
-    const inp = el('textarea'); inp.rows = 1; inp.value = text; inp.setAttribute('aria-label', 'Checklist item');
-    inp.addEventListener('input', () => autosize(inp));
+  // row is either a generated row { key, text } or a user-added row in state.custom.
+  function addCheckRow(row, k) {
+    const custom = !row.key;
+    const saved = custom ? row : state.checks[row.key];
+    if (!custom && saved && saved.removed) return null;
+    const touch = () => custom ? row : (state.checks[row.key] = state.checks[row.key] || { done: false });
+    const done = !!(saved && saved.done);
+    const li = el('li', 'task' + (done ? ' done' : ''));
+    const inp = el('textarea'); inp.rows = 1; inp.setAttribute('aria-label', 'Checklist item');
+    inp.value = saved && saved.text != null ? saved.text : row.text;
+    inp.addEventListener('input', () => {
+      const r = touch();
+      if (!custom && r.text == null) r.base = row.text;
+      r.text = inp.value;
+      autosize(inp);
+    });
     const rm = el('button', 'icon-btn', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove item');
-    rm.addEventListener('click', () => { li.remove(); progress(); });
-    li.append(chkBox(false, 'Done', (e) => { li.classList.toggle('done', e.target.checked); progress(); }), inp, rm);
-    $('#cl-' + (k || 'deliverables')).append(li);
+    rm.addEventListener('click', () => {
+      if (custom) state.custom = state.custom.filter((x) => x !== row);
+      else touch().removed = true;
+      li.remove(); progress();
+    });
+    li.append(chkBox(done, 'Done', (e) => { touch().done = e.target.checked; li.classList.toggle('done', e.target.checked); progress(); }), inp, rm);
+    if (!custom && saved && saved.text != null && saved.base !== row.text) {
+      li.append(staleNote(row.text,
+        () => { delete saved.text; renderChecklist(defaultChecklist()); },
+        () => { saved.base = row.text; renderChecklist(defaultChecklist()); }));
+    }
+    $('#cl-' + k).append(li);
     autosize(inp);
     progress();
     return inp;
@@ -454,7 +514,7 @@
       sec.append(el('h4', null, t));
       const ul = el('ul'); ul.id = 'cl-' + k; ul.dataset.empty = e;
       sec.append(ul); box.append(sec);
-      (g[k] || []).forEach((x) => addCheckRow(x, k));
+      (g[k] || []).concat(state.custom.filter((x) => x.group === k)).forEach((x) => addCheckRow(x, k));
     });
     progress();
   }
@@ -470,9 +530,9 @@
     $('#q-count').textContent = all.length ? all.filter((l) => l.querySelector('input').checked).length + ' of ' + all.length + ' selected' : '';
   }
   function questionsList() {
-    const base = [...document.querySelectorAll('#questions .qcard')]
-      .filter((l) => l.querySelector('input').checked)
-      .map((l) => l.querySelector('textarea').value.trim())
+    const base = state.questions
+      .filter((q) => q.on)
+      .map((q) => q.question.trim())
       .filter(Boolean);
     return base.concat(pickedChoiceLines());
   }
@@ -483,31 +543,36 @@
     box.append(el('p', null, 'Hi! A few questions before I start:'));
     const ol = el('ol'); rows.forEach((r) => ol.append(el('li', null, r))); box.append(ol);
   }
+  function questionCard(q) {
+    const li = el('li', 'qcard p-' + (q.custom ? 'custom' : q.priority) + (q.on ? '' : ' off'));
+    const inp = el('textarea'); inp.rows = 1; inp.value = q.question;
+    inp.setAttribute('aria-label', q.custom ? 'Your own question' : 'Question');
+    if (q.custom) inp.placeholder = 'Type your own question';
+    inp.addEventListener('input', () => { q.question = inp.value; autosize(inp); renderPreview(); });
+    const body = el('div', 'qbody');
+    body.append(el('span', q.custom ? 'pri' : 'pri ' + q.priority, q.custom ? 'Your question' : q.priority), inp);
+    li.append(chkBox(q.on, 'Include this question', (e) => { q.on = e.target.checked; li.classList.toggle('off', !q.on); qCount(); }), body);
+    if (q.custom) {
+      const rm = el('button', 'icon-btn', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove question');
+      rm.addEventListener('click', () => { state.questions = state.questions.filter((x) => x !== q); li.remove(); qCount(); });
+      li.append(rm);
+    }
+    return li;
+  }
   function addQuestion() {
     const ul = $('#questions');
     const empty = ul.querySelector('.empty'); if (empty) empty.remove();
-    const li = el('li', 'qcard p-custom');
-    const inp = el('textarea'); inp.rows = 1; inp.placeholder = 'Type your own question'; inp.setAttribute('aria-label', 'Your own question');
-    inp.addEventListener('input', () => autosize(inp));
-    const body = el('div', 'qbody'); body.append(el('span', 'pri', 'Your question'), inp);
-    const rm = el('button', 'icon-btn', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove question');
-    rm.addEventListener('click', () => { li.remove(); qCount(); });
-    li.append(chkBox(true, 'Include this question', (e) => { li.classList.toggle('off', !e.target.checked); qCount(); }), body, rm);
+    const q = { question: '', on: true, custom: true };
+    state.questions.push(q);
+    const li = questionCard(q);
+    const inp = li.querySelector('textarea');
     ul.append(li); autosize(inp); inp.focus(); qCount();
   }
   function renderQuestions() {
     const ul = $('#questions');
     ul.textContent = '';
     if (!state.questions.length) { ul.append(el('li', 'empty', 'No questions were suggested for this request.')); qCount(); return; }
-    state.questions.forEach((q) => {
-      const li = el('li', 'qcard p-' + q.priority);
-      const inp = el('textarea'); inp.rows = 1; inp.value = q.question; inp.setAttribute('aria-label', 'Question');
-      inp.addEventListener('input', () => autosize(inp));
-      const body = el('div', 'qbody');
-      body.append(el('span', 'pri ' + q.priority, q.priority), inp);
-      li.append(chkBox(true, 'Include this question', (e) => { li.classList.toggle('off', !e.target.checked); qCount(); }), body);
-      ul.append(li);
-    });
+    state.questions.forEach((q) => ul.append(questionCard(q)));
     qCount();
   }
 
@@ -582,7 +647,9 @@
     if (ch.decision === 'approved') return;
     ch.decision = 'approved';
     const existing = ch.targetId != null ? byId(ch.targetId) : null;
-    if (existing && (ch.type === 'answered' || ch.type === 'changed')) {
+    const updates = existing && (ch.type === 'answered' || ch.type === 'changed');
+    state.history.push({ at: new Date().toISOString(), type: ch.type, before: updates ? existing.label : '', after: ch.label, quote: ch.quote, reply: state.replyText });
+    if (updates) {
       resolveConflictsFor(existing);
       existing.status = 'confirmed';
       existing.category = ch.category || existing.category;
@@ -765,6 +832,10 @@
     state.replyText = '';
     state.replyChanges = [];
     state.replyDropped = 0;
+    clearEdits();
+    clearMeta();
+    state.history = [];
+    state.projectId = null;
     $('#c-review').textContent = '';
     $('#c-questions').textContent = '';
     $('#c-reply').textContent = '';
@@ -808,12 +879,18 @@
   $('#copy-brief').addEventListener('click', (e) => copyText(exportBrief(false), e.currentTarget));
   $('#rebuild').addEventListener('click', () => {
     if (window.confirm('Replace your edits with a fresh brief built from the review?')) {
+      clearEdits();
       renderBrief();
       renderChecklist(defaultChecklist());
       toast('Brief rebuilt from the review');
     }
   });
-  $('#add-check').addEventListener('click', () => addCheckRow('').focus());
+  $('#add-check').addEventListener('click', () => {
+    const row = { id: nextCustomId++, group: 'deliverables', text: '', done: false };
+    state.custom.push(row);
+    addCheckRow(row, row.group).focus();
+  });
+  Object.keys(META).forEach((k) => $(META[k]).addEventListener('input', () => { state.meta[k] = $(META[k]).textContent; }));
   $('#copy-check').addEventListener('click', (e) => {
     const out = [];
     document.querySelectorAll('#checklist .cl').forEach((sec) => {
@@ -825,7 +902,6 @@
   $('#copy-q').addEventListener('click', (e) => {
     copyText(['Hi! A few questions before I start:', '', ...questionsList().map((r, i) => (i + 1) + '. ' + r)].join('\n'), e.currentTarget);
   });
-  $('#questions').addEventListener('input', renderPreview);
   $('#add-q').addEventListener('click', addQuestion);
   $('#tg-quotes').addEventListener('change', (e) => $('#brief').classList.toggle('hq', !e.target.checked));
   $('#dl-md').addEventListener('click', () => {
@@ -843,6 +919,24 @@
   $('#to-reply').addEventListener('click', () => showTab('reply'));
   $('#reply-to-review').addEventListener('click', () => showTab('review'));
   $('#reply-to-brief').addEventListener('click', () => showTab('brief'));
+  // Used by projects.js to save and reopen work.
+  window.BriefReady = {
+    state, toast,
+    snapshot: () => JSON.parse(JSON.stringify(Object.assign({}, state, { nextItemId, nextCustomId }))),
+    reset: resetAll,
+    open(data) {
+      resetAll();
+      const d = JSON.parse(JSON.stringify(data));
+      nextItemId = d.nextItemId; nextCustomId = d.nextCustomId;
+      delete d.nextItemId; delete d.nextCustomId;
+      Object.assign(state, d);
+      $('#request').value = state.text; updateCount();
+      Object.keys(META).forEach((k) => { $(META[k]).textContent = state.meta[k]; });
+      renderAll(state.dropped, false);
+      if (state.replyChanges.length) renderReplyResults();
+      go('results'); showTab('review');
+    }
+  };
   setRail('request', 'review');
   updateCount();
   updateReplyCount();

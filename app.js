@@ -572,7 +572,7 @@
     const ul = $('#questions');
     ul.textContent = '';
     if (!state.questions.length) { ul.append(el('li', 'empty', 'No questions were suggested for this request.')); qCount(); return; }
-    state.questions.forEach((q) => ul.append(questionCard(q)));
+    state.questions.filter((q) => !q.answered).forEach((q) => ul.append(questionCard(q)));
     qCount();
   }
 
@@ -587,6 +587,7 @@
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           mode: 'reply',
+          questions: state.questions.map((q) => q.question),
           request: state.text,
           items: state.items.map((it) => ({ id: it.id, status: it.status, category: it.category, label: it.label, quote: it.quote })),
           reply
@@ -595,7 +596,7 @@
       const data = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(data.error || 'Could not check the reply. Try again.');
       state.replyText = data.replyText || reply;
-      state.replyChanges = (data.changes || []).map((ch, i) => Object.assign({ cid: i, decision: 'pending' }, ch));
+      state.replyChanges = (data.changes || []).map((ch, i) => Object.assign({ cid: i, decision: 'pending', answers: (state.questions[ch.answersQuestion] || {}).question || '' }, ch));
       state.replyDropped = data.dropped || 0;
       renderReplyResults();
       setReplyStatus('');
@@ -646,6 +647,8 @@
   function applyReplyChange(ch) {
     if (ch.decision === 'approved') return;
     ch.decision = 'approved';
+    const answered = ch.answers && state.questions.find((q) => !q.answered && q.question === ch.answers);
+    if (answered) { answered.answered = true; answered.on = false; renderQuestions(); }
     const existing = ch.targetId != null ? byId(ch.targetId) : null;
     const updates = existing && (ch.type === 'answered' || ch.type === 'changed');
     state.history.push({ at: new Date().toISOString(), type: ch.type, before: updates ? existing.label : '', after: ch.label, quote: ch.quote, reply: state.replyText });
@@ -921,7 +924,7 @@
   $('#reply-to-brief').addEventListener('click', () => showTab('brief'));
   // Used by projects.js to save and reopen work.
   window.BriefReady = {
-    state, toast,
+    state, toast, questionsList,
     snapshot: () => JSON.parse(JSON.stringify(Object.assign({}, state, { nextItemId, nextCustomId }))),
     reset: resetAll,
     open(data) {

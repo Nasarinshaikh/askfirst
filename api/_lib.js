@@ -105,7 +105,8 @@ const REPLY_RESPONSE_SCHEMA = {
           category: { type: 'STRING', enum: CATEGORIES },
           quote: { type: 'STRING' },
           before: { type: 'STRING' },
-          explanation: { type: 'STRING' }
+          explanation: { type: 'STRING' },
+          answersQuestion: { type: 'INTEGER' }
         },
         required: ['type', 'targetId', 'label', 'category', 'quote', 'before', 'explanation']
       }
@@ -257,6 +258,7 @@ function sanitizeReply(raw, reply, existingItems) {
     out.changes.push({
       type,
       targetId,
+      answersQuestion: Number.isInteger(ch.answersQuestion) ? ch.answersQuestion : -1,
       label,
       category,
       quote,

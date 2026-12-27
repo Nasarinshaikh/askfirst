@@ -127,6 +127,7 @@
       renderAll(state.dropped, true);
       go('results');
       setStatus('');
+      document.dispatchEvent(new Event('briefready:change'));
     } catch (e) {
       stopLoading(); go('request');
       const msg = e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message;
@@ -644,38 +645,15 @@
     state.conflicts = state.conflicts.filter((c) => !overlaps(c.rangeA) && !overlaps(c.rangeB));
   }
 
-  function applyReplyChange(ch) {
+  function applyReplyChange(ch, quiet) {
     if (ch.decision === 'approved') return;
     ch.decision = 'approved';
-    const answered = ch.answers && state.questions.find((q) => !q.answered && q.question === ch.answers);
-    if (answered) { answered.answered = true; answered.on = false; renderQuestions(); }
     const existing = ch.targetId != null ? byId(ch.targetId) : null;
-    const updates = existing && (ch.type === 'answered' || ch.type === 'changed');
-    state.history.push({ at: new Date().toISOString(), type: ch.type, before: updates ? existing.label : '', after: ch.label, quote: ch.quote, reply: state.replyText });
-    if (updates) {
-      resolveConflictsFor(existing);
-      existing.status = 'confirmed';
-      existing.category = ch.category || existing.category;
-      existing.label = ch.label;
-      existing.quote = ch.quote;
-      existing.range = null;
-      existing.note = (ch.type === 'changed' ? 'Updated from client reply: ' : 'Answered in client reply: ') + (ch.explanation || '');
-      existing.options = [];
-      existing.pickedOptions = [];
-    } else {
-      state.items.push({
-        id: nextItemId++,
-        label: ch.label,
-        status: 'confirmed',
-        category: ch.category || 'feature',
-        quote: ch.quote,
-        range: null,
-        note: (ch.type === 'added' ? 'Added in client reply. ' : 'Confirmed from client reply. ') + (ch.explanation || ''),
-        options: [],
-        pickedOptions: []
-      });
-    }
-    toast('Approved — brief & checklist updated');
+    if (existing && (ch.type === 'answered' || ch.type === 'changed')) resolveConflictsFor(existing);
+    const done = window.BriefCore.mergeChange(state, ch, nextItemId);
+    if (done.added) nextItemId++;
+    if (done.answered) renderQuestions();
+    if (!quiet) toast('Approved — brief & checklist updated');
     refreshAfterChange(true);
     renderReplyResults();
   }
@@ -763,6 +741,7 @@
   }
   function go(v) {
     view = v;
+    if (v !== 'loading') state.screen = v;
     $('#v-request').hidden = v !== 'request';
     $('#v-loading').hidden = v !== 'loading';
     $('#results').hidden = v !== 'results';
@@ -787,8 +766,9 @@
       $('#t-' + t).tabIndex = on ? 0 : -1;
       $('#p-' + t).hidden = !on;
     });
-    tab = name; setRail(view, name);
+    tab = name; state.tab = name; setRail(view, name);
     autosizeVisible();
+    document.dispatchEvent(new Event('briefready:change'));
     if (focus) $('#t-' + name).focus();
   }
   TABS.forEach((t, i) => {
@@ -804,8 +784,8 @@
   window.addEventListener('resize', autosizeVisible);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(autosizeVisible);
 
-  function toast(msg) {
-    const t = el('div', 'toast', msg);
+  function toast(msg, kind) {
+    const t = el('div', kind ? 'toast ' + kind : 'toast', msg);
     $('#toasts').append(t);
     setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 2200);
   }
@@ -825,6 +805,8 @@
   }
 
   function resetAll() {
+    state.projectId = null; state.tab = 'review'; state.quotes = true;
+    $('#tg-quotes').checked = true; $('#brief').classList.remove('hq');
     $('#request').value = '';
     updateCount();
     state.text = '';
@@ -849,6 +831,7 @@
     $('#meter').hidden = true;
     go('request');
     setStatus('');
+    document.dispatchEvent(new Event('briefready:change'));
     $('#request').focus();
   }
 
@@ -876,7 +859,8 @@
   $('#reply-input').addEventListener('input', updateReplyCount);
   $('#reply-approve-all').addEventListener('click', () => {
     const pending = state.replyChanges.filter((ch) => ch.decision === 'pending');
-    pending.forEach((ch) => applyReplyChange(ch));
+    pending.forEach((ch) => applyReplyChange(ch, true));
+    if (pending.length) toast('Approved ' + pending.length + ' item' + (pending.length > 1 ? 's' : '') + ' — brief & checklist updated');
   });
 
   $('#copy-brief').addEventListener('click', (e) => copyText(exportBrief(false), e.currentTarget));
@@ -906,7 +890,7 @@
     copyText(['Hi! A few questions before I start:', '', ...questionsList().map((r, i) => (i + 1) + '. ' + r)].join('\n'), e.currentTarget);
   });
   $('#add-q').addEventListener('click', addQuestion);
-  $('#tg-quotes').addEventListener('change', (e) => $('#brief').classList.toggle('hq', !e.target.checked));
+  $('#tg-quotes').addEventListener('change', (e) => { state.quotes = e.target.checked; $('#brief').classList.toggle('hq', !e.target.checked); });
   $('#dl-md').addEventListener('click', () => {
     const name = ($('#doc-title').textContent.trim() || 'project-brief').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project-brief';
     const a = el('a'); a.href = URL.createObjectURL(new Blob([exportBrief(true)], { type: 'text/markdown' })); a.download = name + '.md';
@@ -933,14 +917,19 @@
       nextItemId = d.nextItemId; nextCustomId = d.nextCustomId;
       delete d.nextItemId; delete d.nextCustomId;
       Object.assign(state, d);
+      const screen = d.screen, saved = TABS.includes(d.tab) ? d.tab : 'review';
+      $('#tg-quotes').checked = d.quotes !== false;
+      $('#brief').classList.toggle('hq', d.quotes === false);
       $('#request').value = state.text; updateCount();
       Object.keys(META).forEach((k) => { $(META[k]).textContent = state.meta[k]; });
       renderAll(state.dropped, false);
       if (state.replyChanges.length) renderReplyResults();
-      go('results'); showTab('review');
+      go('results'); showTab(saved);
+      if (screen === 'request') go('request');
     }
   };
   setRail('request', 'review');
   updateCount();
   updateReplyCount();
+  if (document.fonts) document.fonts.ready.then(autosizeVisible);
 })();

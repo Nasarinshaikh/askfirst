@@ -19,21 +19,28 @@
   }
   function store(list) {
     try { localStorage.setItem(KEY, JSON.stringify(list)); return true; }
-    catch (e) { app.toast('Could not save. Export your project to keep it.'); return false; }
+    catch (e) { app.toast('Could not save. Export your project to keep it.', 'error'); return false; }
   }
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
   function save() {
     const s = app.state;
     const list = load();
-    if (!s.text || !list) return;
+    if (!window.BriefCore.canSave(s) || !list) { remember(); return; }
     if (!s.projectId) s.projectId = newId();
     let p = list.find((x) => x.id === s.projectId);
     const data = app.snapshot();
+    remember();
     if (p && JSON.stringify(p.data) === JSON.stringify(data)) return;
+    if (p && p.data.meta.title !== data.meta.title) p.name = (data.meta.title || '').trim();
     if (!p) { p = { id: s.projectId, name: '' }; list.unshift(p); }
     p.data = data;
     if (store(list)) { refresh(); }
+  }
+  // The open project, so a refresh returns to it ('' after New request).
+  const LAST = 'briefready.last';
+  function remember() {
+    try { localStorage.setItem(LAST, window.BriefCore.canSave(app.state) ? app.state.projectId || '' : ''); } catch (e) { /* storage off */ }
   }
   const nameOf = (p) => p.name || p.data.meta.title || p.data.text.slice(0, 40);
 
@@ -41,11 +48,13 @@
   const bar = make('div', 'projects');
   const pick = make('select');
   pick.setAttribute('aria-label', 'Saved projects');
+  const needsProject = [];
   const button = (label, fn) => {
     const b = make('button', 'btn sm', label);
     b.type = 'button';
     b.addEventListener('click', fn);
     bar.append(b);
+    if (label !== 'Import') needsProject.push(b);
   };
   bar.append(pick);
   const current = () => (load() || []).find((p) => p.id === app.state.projectId);
@@ -56,6 +65,7 @@
     pick.append(new Option(list.length ? 'Open a saved project (' + list.length + ')' : 'No saved projects yet', ''));
     list.forEach((p) => pick.append(new Option(nameOf(p), p.id)));
     pick.value = current() ? app.state.projectId : '';
+    needsProject.forEach((b) => { b.disabled = !current(); });
     renderHistory();
   }
   pick.addEventListener('change', () => {
@@ -72,7 +82,11 @@
     const name = window.prompt('Project name', nameOf(p));
     if (name && name.trim()) {
       const list = load();
-      list.find((x) => x.id === p.id).name = name.trim().slice(0, 80);
+      const title = name.trim().slice(0, 80);
+      app.state.meta.title = title;
+      document.querySelector('#doc-title').textContent = title;
+      const q = list.find((x) => x.id === p.id);
+      q.name = title; q.data.meta.title = title;
       store(list); refresh();
     }
   });
@@ -121,12 +135,12 @@
       const copy = { id: newId(), name: String(p.name || '').slice(0, 80), data: p.data };
       copy.data.projectId = copy.id;
       app.open(copy.data); // throws before anything is stored if the file is unusable
-      const fresh = load(); fresh.unshift(copy);
+      const fresh = load().filter((x) => x.id !== copy.id); fresh.unshift(copy); // open() may have autosaved it
       store(fresh); refresh();
       app.toast('Project imported');
     } catch (e) {
       app.reset(); refresh();
-      app.toast('That file is not a valid BriefReady project');
+      app.toast('That file is not a valid BriefReady project', 'error');
     }
   });
 
@@ -156,9 +170,12 @@
   // Autosave after the page's own handlers have updated the state.
   ['input', 'click'].forEach((type) => document.addEventListener(type, () => setTimeout(save, 0)));
   window.addEventListener('pagehide', save);
+  document.addEventListener('briefready:change', () => { save(); refresh(); });
 
   // Reopen the most recently created project after a refresh.
-  const last = (load() || [])[0];
+  let lastId = null;
+  try { lastId = localStorage.getItem(LAST); } catch (e) { /* storage off */ }
+  const last = (load() || []).find((p, i) => lastId === null ? i === 0 : p.id === lastId);
   if (last) { try { app.open(last.data); } catch (e) { app.reset(); } }
   if (load() === null) app.toast('Saved projects could not be read, so saving is off.');
   refresh();

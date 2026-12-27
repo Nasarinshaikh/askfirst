@@ -181,6 +181,7 @@ module.exports = async function handler(req, res) {
       if (reply.length < 5) return res.status(400).json({ error: 'Paste a client reply or later message first.' });
       if (reply.length > MAX_CHARS) return res.status(400).json({ error: 'That reply is longer than ' + MAX_CHARS + ' characters. Shorten it and try again.' });
       if (request.length > MAX_CHARS) return res.status(400).json({ error: 'The original request is too long.' });
+      const questions = (Array.isArray(body && body.questions) ? body.questions : []).slice(0, 20).map((q) => String(q).slice(0, 240));
       const prompt = [
         'Compare the client REPLY against the ORIGINAL request and CURRENT review items. Reply with JSON only.',
         '<<<ORIGINAL',
@@ -189,6 +190,10 @@ module.exports = async function handler(req, res) {
         '<<<ITEMS',
         JSON.stringify(items),
         'ITEMS>>>',
+        'For each change set answersQuestion to the index of the QUESTIONS entry that the quote fully answers, or -1.',
+        '<<<QUESTIONS',
+        JSON.stringify(questions.map((text, index) => ({ index, text }))),
+        'QUESTIONS>>>',
         '<<<REPLY',
         reply,
         'REPLY>>>'

@@ -165,7 +165,7 @@
     const totalDropped = dropped != null ? dropped : state.dropped;
     $('#dropped').textContent = totalDropped ? totalDropped + ' AI point(s) removed because their quote was not found in the request.' : '';
     $('#c-review').textContent = state.items.length ? String(state.items.length) : '';
-    $('#c-questions').textContent = state.questions.length ? String(state.questions.length) : '';
+    $('#c-questions').textContent = state.questions.filter((q) => !q.answered).length || '';
     const pendingReply = state.replyChanges.filter((ch) => ch.decision === 'pending').length;
     $('#c-reply').textContent = pendingReply ? String(pendingReply) : (state.replyChanges.length ? '✓' : '');
   }

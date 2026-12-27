@@ -30,7 +30,7 @@ When the client responds later, use the **Reply** step to check their message ag
 Saved projects stay in your own browser, so a first visit starts with an empty list.
 
 ## Architecture & key technical decisions
-1. **Front end (`index.html`, `style.css`, `app.js`, `projects.js`, `import.js`, `signoff.js`):** Zero-framework, 6-step workflow (`Request` → `Analysis` → `Review` → `Brief` → `Questions` → `Reply`). Pasted text is rendered as plain text with safe highlights, and the brief is built client-side from confirmed items (plus approved reply updates).
+1. **Front end (`index.html`, `style.css`, `core.js`, `app.js`, `projects.js`, `import.js`, `signoff.js`):** Zero-framework, 6-step workflow (`Request` → `Analysis` → `Review` → `Brief` → `Questions` → `Reply`). Pasted text is rendered as plain text with safe highlights, and the brief is built client-side from confirmed items (plus approved reply updates).
 2. **Serverless API (`api/analyze.js`):** Keeps `GEMINI_API_KEY` server-side. Handles both initial analysis and client reply checks (`mode: 'reply'`), requests structured JSON, filters out internal Gemini `thought` parts, falls back across backup models on busy/rate-limit/404 errors, keeps a 15s per-attempt timeout with Retry UI, and protects `GET /api/analyze?check=1` with `CHECK_SECRET` (`x-check-secret` header).
    File import uses a second function, `api/extract.js`, which sends the screenshot or PDF to Gemini for transcription.
 3. **Trust check (`api/_lib.js`):** Verifies every Confirmed/Unclear quote, conflict pair (`quoteA` / `quoteB`), and reply change quote against the source text (case-insensitive, whitespace- and curly-apostrophe-tolerant). Any item whose quote is not found is dropped, and the UI tells the user how many were removed.
@@ -64,7 +64,7 @@ Open the address it prints.
 3. Redeploy and test the live link in a private/incognito window.
 
 ## Tests
-`npm test` runs 8 automated checks covering quote verification, the initial analysis handler and file extraction, using a mocked Gemini reply (no API key needed).
+`npm test` runs 10 automated checks covering quote verification, the initial analysis handler, file extraction, the save rule and reply merging, using a mocked Gemini reply (no API key needed).
 
 ## Responsible use
 - Requests, replies and imported screenshots or PDFs are sent to Google's Gemini API and are not stored on our server. Projects are saved in your browser. On the free tier Google may use content to improve its products, so use made-up or non-confidential text.
@@ -81,10 +81,10 @@ Open the address it prints.
 - No accounts or sync: projects stay in one browser. Export to JSON to move or back up.
 - The clarification sheet and sign-off summary are downloaded HTML files, not online links. The sign-off is not an electronic signature.
 - Matching a reply to the question it answers relies on the AI, so check the list after approving.
-- Automated tests do not cover reply mode, the browser interface or live Gemini calls.
+- Automated tests do not cover the reply API, the browser interface or live Gemini calls.
 - Free-tier Gemini limits can cause temporary "busy" errors.
 
 ## Roadmap
-1. **Next:** automated tests for reply merging and sign-off; clearer mobile layout checks.
+1. **Next:** automated tests for the reply API and sign-off; clearer mobile layout checks.
 2. **Then:** shareable online clarification links where the client answers directly.
 3. **Later:** optional accounts and sync, and more languages (starting with Hindi and Marathi).

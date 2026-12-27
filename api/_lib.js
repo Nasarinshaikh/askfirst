@@ -25,7 +25,7 @@ Rules:
    - "question": one clear, neutral question resolving the contradiction
    Do NOT create a conflict for vague words like "ASAP" or "modern" unless two statements actually contradict each other.
 8. Labels name the thing itself (for example "One-page website", not "Website type"). Keep labels, notes, explanations, options and questions short and STRICTLY in plain English (never output random non-English characters). Keep quotes in the original language of the request (for example Hinglish).
-9. questions: 3 to 8 short questions to send to the client, most important first, each with priority high, medium or low. Every unclear item and every important missing item must be covered by a question. Only mention a conflict in a question that actually refers to a contradictory pair; never add "This seems to conflict." to vague-term questions like ASAP or modern. Questions must be neutral and simple and must never assume the answer.
+9. questions: 3 to 8 short questions to send to the client, most important first, each with priority high, medium or low. Every unclear item and every important missing item must be covered by a question. Only mention a conflict in a question that actually refers to a contradictory pair; never add "This seems to conflict." to vague-term questions like ASAP or modern. Questions must be neutral and simple and must never assume the answer. Never ask about a detail you marked confirmed unless it is part of a conflict.
 If the text is not a project request, return empty items, empty conflicts and empty questions.`;
 
 const RESPONSE_SCHEMA = {
